@@ -184,7 +184,7 @@ export default function App() {
           <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg"><Zap size={20} className="text-white" /></div>
           <div>
             <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{profile.academy}</h1>
-            <p className="text-[9px] font-bold text-blue-500 tracking-widest uppercase mt-1">ELITE OS V1.0</p>
+            <p className="text-[9px] font-bold text-blue-500 tracking-widest uppercase mt-1">ELITE OS V1.1</p>
           </div>
         </div>
         <button onClick={() => setLang(l => l === 'en' ? 'ar' : 'en')} className="px-3 py-1.5 bg-white/5 rounded-lg text-[10px] font-black uppercase border border-white/10">{lang === 'en' ? 'AR' : 'EN'}</button>
