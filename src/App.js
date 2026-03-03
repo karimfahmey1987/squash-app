@@ -1,13 +1,29 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { initializeApp } from "firebase/app";
+import { getFirestore, collection, onSnapshot, doc, setDoc, addDoc, deleteDoc } from "firebase/firestore";
 import { 
-  Camera, Activity, Target, Zap, Heart, 
-  ChevronRight, Play, Square, Settings, 
+  Camera, Zap, ChevronRight, Play, Square, 
   User, ChevronLeft, Calendar as CalIcon, 
-  ClipboardList, Flame, Utensils, Moon, Droplets,
-  BatteryMedium, Wind, Watch, CameraIcon, RefreshCw,
-  PlusCircle, Trash2, Edit3, ChevronDown, Bell, BellOff, Volume2, Trophy, Users, Layout, CheckCircle2, AlertTriangle
+  Utensils, BatteryMedium, CameraIcon, 
+  PlusCircle, Trash2, Edit3, ChevronDown, 
+  Trophy, Users, Layout, CheckCircle2 
 } from 'lucide-react';
 
+// --- FIREBASE SETUP ---
+const firebaseConfig = {
+  apiKey: "AIzaSyC2g4k1_KzmZO2Ux9TFcABnhwj2q5Lp3J0",
+  authDomain: "squash-elite-os.firebaseapp.com",
+  projectId: "squash-elite-os",
+  storageBucket: "squash-elite-os.firebasestorage.app",
+  messagingSenderId: "720662599818",
+  appId: "1:720662599818:web:394a313aba3648f6df7573",
+  measurementId: "G-053F6Z1QZK"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+// --- STATIC DATA ---
 const MASTER_DATA = {
   rackets: ["Tecnifibre Carboflex 125", "Dunlop Sonic Core", "Harrow Vapor", "Head Speed 120", "Prince Venom"],
   strings: ["Tecnifibre 305 Green", "Ashaway PowerNick", "Dunlop Iconic", "Head Reflex"],
@@ -19,35 +35,8 @@ const MASTER_DATA = {
   eventTypes: ["Official PSA", "National Tournament", "Local Club Match", "Friendly / Practice"]
 };
 
-const translations = {
-  en: {
-    hub: "Hub", athlete: "Profile", court: "Court", schedule: "Schedule", coaches: "Coaches",
-    bio: "Biometrics", gear: "Equipment Lab", diet: "Nutrition", stats: "Ranking",
-    name: "Full Name", dob: "Birthdate", category: "Stage/Category", height: "Height (cm)", weight: "Weight (kg)", hand: "Hand",
-    racket: "Racket", tension: "Tension (lbs)", string: "String", ball: "Ball", temp: "Court Temp", shoes: "Shoes",
-    addSession: "Add Training", addEvent: "Add Tournament", selectDrill: "Drill Type", eventName: "Event Name", eventType: "Event Type",
-    time: "Time", duration: "Duration (min)", repeat: "Repeat Weekly (1 Month)", today: "Today",
-    training: "Training", tournaments: "Tournaments",
-    myTeam: "My Team", coachDir: "Directory", addCoach: "Add Coach", link: "Link", linked: "Linked",
-    save: "Save Data", back: "Back", snap: "Scan Meal", analyze: "Analyzing...", readiness: "Readiness"
-  },
-  ar: {
-    hub: "الرئيسية", athlete: "اللاعب", court: "الملعب", schedule: "الجدول", coaches: "المدربون",
-    bio: "البيانات", gear: "المعدات", diet: "التغذية", stats: "الترتيب",
-    name: "الاسم", dob: "الميلاد", category: "المرحلة/الفئة", height: "الطول", weight: "الوزن", hand: "اليد",
-    racket: "المضرب", tension: "الشد", string: "الأوتار", ball: "الكرة", temp: "الحرارة", shoes: "الحذاء",
-    addSession: "إضافة تدريب", addEvent: "إضافة بطولة", selectDrill: "نوع التمرين", eventName: "اسم البطولة", eventType: "نوع الحدث",
-    time: "الوقت", duration: "المدة", repeat: "تكرار أسبوعي (شهر)", today: "اليوم",
-    training: "التدريبات", tournaments: "البطولات",
-    myTeam: "طاقمي", coachDir: "الدليل", addCoach: "إضافة مدرب", link: "ربط", linked: "مرتبط",
-    save: "حفظ", back: "رجوع", snap: "فحص الوجبة", analyze: "جاري التحليل...", readiness: "الاستعداد"
-  }
-};
-
-const INITIAL_COACHES = [
-  { id: 'c1', name: "Coach Amr", specialty: "Technical & Swing", exp: "15 yrs", bio: "Former PSA Top 50. Expert in biomechanics." },
-  { id: 'c2', name: "Coach Sarah", specialty: "Fitness & Footwork", exp: "8 yrs", bio: "Movement specialist. Focus on lunging efficiency." }
-];
+const INITIAL_PROFILE = { name: 'Yahia', dob: '2011-05-10', category: 'U15', height: 165, weight: 55, hand: 'Right', phase: MASTER_DATA.phases[0], sp: 1250, academy: "Elite Academy" };
+const INITIAL_EQUIPMENT = { racket: MASTER_DATA.rackets[0], tension: 26, string: MASTER_DATA.strings[0], shoes: MASTER_DATA.shoes[0], ball: MASTER_DATA.balls[0], temp: 21 };
 
 export default function App() {
   const [lang, setLang] = useState('en');
@@ -59,27 +48,61 @@ export default function App() {
   const [timer, setTimer] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   
-  // Local Database States
-  const [profile, setProfile] = useState({ name: 'Yahia', dob: '2011-05-10', category: 'U15', height: 165, weight: 55, hand: 'Right', phase: MASTER_DATA.phases[0], sp: 1250, academy: "Elite Academy" });
-  const [equipment, setEquipment] = useState({ racket: MASTER_DATA.rackets[0], tension: 26, string: MASTER_DATA.strings[0], shoes: MASTER_DATA.shoes[0], ball: MASTER_DATA.balls[0], temp: 21 });
-  const [schedule, setSchedule] = useState([{ id: '1', date: selectedDate, drill: 'Ghosting (4-Corners)', time: '10:00', duration: '45' }]);
+  // --- REAL-TIME DATABASE STATES ---
+  const [profile, setProfile] = useState(INITIAL_PROFILE);
+  const [equipment, setEquipment] = useState(INITIAL_EQUIPMENT);
+  const [schedule, setSchedule] = useState([]);
   const [events, setEvents] = useState([]);
-  const [coaches, setCoaches] = useState(INITIAL_COACHES);
-  const [linkedCoachIds, setLinkedCoachIds] = useState(['c1']);
-  const [leaderboard, setLeaderboard] = useState([
+  const [coaches, setCoaches] = useState([]);
+  const [linkedCoachIds, setLinkedCoachIds] = useState([]);
+  
+  const [leaderboard] = useState([
       { id: '1', name: 'Yahia', sp: 1250, category: 'U15' },
       { id: '2', name: 'Omar', sp: 1100, category: 'U15' }
   ]);
   const [mealResult, setMealResult] = useState(null);
 
-  const [newSession, setNewSession] = useState({ drill: MASTER_DATA.drills[0], time: "18:00", duration: "60", repeat: false });
+  const [newSession, setNewSession] = useState({ drill: MASTER_DATA.drills[0], time: "18:00", duration: "60" });
   const [newEvent, setNewEvent] = useState({ name: "National Open", type: MASTER_DATA.eventTypes[0] });
   const [editingCoach, setEditingCoach] = useState(null);
 
   const videoRef = useRef(null);
-  const t = translations[lang];
   const isRTL = lang === 'ar';
 
+  // --- FIREBASE LISTENERS ---
+  useEffect(() => {
+    // 1. Listen to User Profile & Equipment
+    const unsubUser = onSnapshot(doc(db, 'users', 'yahia'), (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data.profile) setProfile(data.profile);
+        if (data.equipment) setEquipment(data.equipment);
+        if (data.linkedCoachIds) setLinkedCoachIds(data.linkedCoachIds);
+      } else {
+        // Create it the first time the app ever runs
+        setDoc(doc(db, 'users', 'yahia'), { profile: INITIAL_PROFILE, equipment: INITIAL_EQUIPMENT, linkedCoachIds: [] });
+      }
+    });
+
+    // 2. Listen to Schedule
+    const unsubSchedule = onSnapshot(collection(db, 'schedule'), (snapshot) => {
+      setSchedule(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+
+    // 3. Listen to Events
+    const unsubEvents = onSnapshot(collection(db, 'events'), (snapshot) => {
+      setEvents(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+
+    // 4. Listen to Coaches
+    const unsubCoaches = onSnapshot(collection(db, 'coaches'), (snapshot) => {
+      setCoaches(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+
+    return () => { unsubUser(); unsubSchedule(); unsubEvents(); unsubCoaches(); };
+  }, []);
+
+  // --- TIMER LOGIC ---
   useEffect(() => {
     let int;
     if (isRecording) int = setInterval(() => setTimer(p => p + 1), 1000);
@@ -102,49 +125,43 @@ export default function App() {
     });
   };
 
-  // --- ACTIONS ---
-  const saveProfile = () => setSubView('menu');
-  const saveEquipment = () => setSubView('menu');
+  // --- CLOUD DATABASE ACTIONS ---
+  const saveProfileToCloud = async () => {
+    await setDoc(doc(db, 'users', 'yahia'), { profile }, { merge: true });
+    setSubView('menu');
+  };
 
-  const manageCoach = () => {
-    if(editingCoach.id) {
-        setCoaches(coaches.map(c => c.id === editingCoach.id ? editingCoach : c));
-    } else {
-        setCoaches([...coaches, { ...editingCoach, id: Date.now().toString() }]);
-    }
+  const saveEquipmentToCloud = async () => {
+    await setDoc(doc(db, 'users', 'yahia'), { equipment }, { merge: true });
+    setSubView('menu');
+  };
+
+  const manageCoach = async () => {
+    const coachId = editingCoach.id || Date.now().toString();
+    const newCoach = { ...editingCoach, id: coachId };
+    await setDoc(doc(db, 'coaches', coachId), newCoach);
     setEditingCoach(null);
     setSubView('directory');
   };
 
-  const toggleLink = (id) => {
+  const toggleLink = async (id) => {
     const ids = linkedCoachIds.includes(id) ? linkedCoachIds.filter(i => i !== id) : [...linkedCoachIds, id];
-    setLinkedCoachIds(ids);
+    setLinkedCoachIds(ids); // update UI instantly
+    await setDoc(doc(db, 'users', 'yahia'), { linkedCoachIds: ids }, { merge: true });
   };
 
-  const addTrainingSession = () => {
-    const newId = Date.now().toString();
-    setSchedule([...schedule, { id: newId, date: selectedDate, ...newSession }]);
+  const addTrainingSession = async () => {
+    await addDoc(collection(db, 'schedule'), { date: selectedDate, ...newSession });
     setSubView('menu');
   };
 
-  const addTournamentEvent = () => {
-    setEvents([...events, { id: Date.now().toString(), date: selectedDate, ...newEvent }]);
+  const addTournamentEvent = async () => {
+    await addDoc(collection(db, 'events'), { date: selectedDate, ...newEvent });
     setSubView('events');
   };
 
-  const deleteItem = (type, id) => {
-      if(type === 'schedule') setSchedule(schedule.filter(s => s.id !== id));
-      if(type === 'events') setEvents(events.filter(e => e.id !== id));
-  };
-
-  const analyzeMeal = () => {
-    setIsAnalyzing(true);
-    setTimeout(() => {
-        setMealResult({ dish: "Grilled Chicken & Quinoa", p: 45, c: 60, f: 12, advice: "Excellent pre-match fuel. High complex carbs." });
-        setProfile({...profile, sp: profile.sp + 20});
-        setIsAnalyzing(false);
-        setSubView('mealResult');
-    }, 2000);
+  const deleteItem = async (type, id) => {
+    await deleteDoc(doc(db, type, id));
   };
 
   const toggleCamera = async () => {
@@ -159,8 +176,22 @@ export default function App() {
           videoRef.current.srcObject.getTracks().forEach(t => t.stop());
       }
       setIsRecording(false);
-      setProfile({...profile, sp: profile.sp + 50});
+      const updatedProfile = {...profile, sp: profile.sp + 50};
+      setProfile(updatedProfile);
+      await setDoc(doc(db, 'users', 'yahia'), { profile: updatedProfile }, { merge: true });
     }
+  };
+
+  const analyzeMeal = () => {
+    setIsAnalyzing(true);
+    setTimeout(async () => {
+        setMealResult({ dish: "Grilled Chicken & Quinoa", p: 45, c: 60, f: 12, advice: "Excellent pre-match fuel." });
+        const updatedProfile = {...profile, sp: profile.sp + 20};
+        setProfile(updatedProfile);
+        await setDoc(doc(db, 'users', 'yahia'), { profile: updatedProfile }, { merge: true });
+        setIsAnalyzing(false);
+        setSubView('mealResult');
+    }, 2000);
   };
 
   const Select = ({ label, value, options, onChange }) => (
@@ -184,7 +215,7 @@ export default function App() {
           <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg"><Zap size={20} className="text-white" /></div>
           <div>
             <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{profile.academy}</h1>
-            <p className="text-[9px] font-bold text-blue-500 tracking-widest uppercase mt-1">ELITE OS V1.1</p>
+            <p className="text-[9px] font-bold text-blue-500 tracking-widest uppercase mt-1">ELITE OS V2.0 CLOUD</p>
           </div>
         </div>
         <button onClick={() => setLang(l => l === 'en' ? 'ar' : 'en')} className="px-3 py-1.5 bg-white/5 rounded-lg text-[10px] font-black uppercase border border-white/10">{lang === 'en' ? 'AR' : 'EN'}</button>
@@ -199,7 +230,7 @@ export default function App() {
                <BatteryMedium size={140} className="absolute -right-4 -bottom-4 opacity-10 text-white" />
                <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-[10px] font-black uppercase text-white/50 mb-1">{t.readiness}</p>
+                    <p className="text-[10px] font-black uppercase text-white/50 mb-1">Readiness</p>
                     <h2 className="text-5xl font-black italic mb-2 tracking-tighter">94%</h2>
                   </div>
                   <div className="text-right">
@@ -212,11 +243,11 @@ export default function App() {
             <div className="grid grid-cols-2 gap-4">
               <button onClick={() => setActiveTab('schedule')} className="p-6 bg-slate-900 border border-white/5 rounded-[2.5rem] flex flex-col items-center gap-3">
                 <CalIcon className="text-teal-500" size={24} />
-                <span className="text-[10px] font-black uppercase tracking-widest">{t.schedule}</span>
+                <span className="text-[10px] font-black uppercase tracking-widest">Schedule</span>
               </button>
               <button onClick={() => setActiveTab('stats')} className="p-6 bg-slate-900 border border-white/5 rounded-[2.5rem] flex flex-col items-center gap-3">
                 <Trophy className="text-yellow-500" size={24} />
-                <span className="text-[10px] font-black uppercase tracking-widest">{t.stats}</span>
+                <span className="text-[10px] font-black uppercase tracking-widest">Ranking</span>
               </button>
             </div>
           </div>
@@ -235,11 +266,11 @@ export default function App() {
                     </div>
                  </div>
                  <button onClick={() => setSubView('bio')} className="w-full p-6 bg-slate-900 rounded-[2rem] flex justify-between items-center border border-white/5">
-                   <div className="flex items-center gap-4"><User className="text-blue-500" size={20}/><span className="text-sm font-black uppercase">{t.bio}</span></div>
+                   <div className="flex items-center gap-4"><User className="text-blue-500" size={20}/><span className="text-sm font-black uppercase">Biometrics</span></div>
                    <ChevronRight className="text-slate-700" size={18}/>
                  </button>
                  <button onClick={() => setSubView('gear')} className="w-full p-6 bg-slate-900 rounded-[2rem] flex justify-between items-center border border-white/5">
-                   <div className="flex items-center gap-4"><Zap className="text-teal-500" size={20}/><span className="text-sm font-black uppercase">{t.gear}</span></div>
+                   <div className="flex items-center gap-4"><Zap className="text-teal-500" size={20}/><span className="text-sm font-black uppercase">Equipment</span></div>
                    <ChevronRight className="text-slate-700" size={18}/>
                  </button>
               </div>
@@ -247,7 +278,7 @@ export default function App() {
 
             {subView === 'bio' && (
               <div className="space-y-4">
-                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-4"><ChevronLeft size={16}/> {t.back}</button>
+                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-4"><ChevronLeft size={16}/> Back</button>
                 <div className="space-y-4">
                    <div className="space-y-1"><label className="text-[9px] uppercase font-black text-slate-500 block">Name</label><input type="text" value={profile.name} onChange={e => setProfile({...profile, name: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold outline-none" /></div>
                    <div className="grid grid-cols-2 gap-4">
@@ -258,14 +289,14 @@ export default function App() {
                       <div className="space-y-1"><label className="text-[9px] uppercase font-black text-slate-500 block">Height (cm)</label><input type="number" value={profile.height} onChange={e => setProfile({...profile, height: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
                       <div className="space-y-1"><label className="text-[9px] uppercase font-black text-slate-500 block">Weight (kg)</label><input type="number" value={profile.weight} onChange={e => setProfile({...profile, weight: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
                    </div>
-                   <button onClick={() => setSubView('menu')} className="w-full py-5 bg-blue-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save</button>
+                   <button onClick={saveProfileToCloud} className="w-full py-5 bg-blue-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save to Cloud</button>
                 </div>
               </div>
             )}
 
             {subView === 'gear' && (
               <div className="space-y-4">
-                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-4"><ChevronLeft size={16}/> {t.back}</button>
+                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-4"><ChevronLeft size={16}/> Back</button>
                 <div className="space-y-4">
                   <Select label="Racket" value={equipment.racket} options={MASTER_DATA.rackets} onChange={v => setEquipment({...equipment, racket: v})} />
                   <Select label="String" value={equipment.string} options={MASTER_DATA.strings} onChange={v => setEquipment({...equipment, string: v})} />
@@ -274,7 +305,7 @@ export default function App() {
                      <Select label="Ball" value={equipment.ball} options={MASTER_DATA.balls} onChange={v => setEquipment({...equipment, ball: v})} />
                      <div className="space-y-1"><label className="text-[10px] uppercase font-black text-slate-500 block">Court Temp</label><input type="number" value={equipment.temp} onChange={e => setEquipment({...equipment, temp: parseInt(e.target.value)})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
                   </div>
-                  <button onClick={() => setSubView('menu')} className="w-full py-5 bg-teal-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save</button>
+                  <button onClick={saveEquipmentToCloud} className="w-full py-5 bg-teal-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save to Cloud</button>
                 </div>
               </div>
             )}
@@ -325,6 +356,9 @@ export default function App() {
                       <button onClick={() => deleteItem('schedule', item.id)} className="p-2 text-slate-700 hover:text-red-500"><Trash2 size={16}/></button>
                    </div>
                  ))}
+                 {schedule.filter(s => s.date === selectedDate).length === 0 && (
+                     <p className="text-center text-slate-600 text-xs font-bold py-10 uppercase">No sessions today</p>
+                 )}
               </div>
             )}
 
@@ -343,6 +377,9 @@ export default function App() {
                       <button onClick={() => deleteItem('events', ev.id)} className="p-2 text-purple-900 hover:text-red-500"><Trash2 size={16}/></button>
                    </div>
                  ))}
+                 {events.filter(e => e.date === selectedDate).length === 0 && (
+                     <p className="text-center text-slate-600 text-xs font-bold py-10 uppercase">No events today</p>
+                 )}
               </div>
             )}
 
@@ -355,7 +392,7 @@ export default function App() {
                      <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block">Time</label><input type="time" value={newSession.time} onChange={e => setNewSession({...newSession, time: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold outline-none" /></div>
                      <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block">Duration</label><input type="number" value={newSession.duration} onChange={e => setNewSession({...newSession, duration: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold outline-none" /></div>
                    </div>
-                   <button onClick={addTrainingSession} className="w-full py-5 bg-blue-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save</button>
+                   <button onClick={addTrainingSession} className="w-full py-5 bg-blue-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save to Cloud</button>
                 </div>
               </div>
             )}
@@ -366,7 +403,7 @@ export default function App() {
                 <div className="space-y-4">
                    <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block">Name</label><input type="text" value={newEvent.name} onChange={e => setNewEvent({...newEvent, name: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold outline-none" /></div>
                    <Select label="Type" value={newEvent.type} options={MASTER_DATA.eventTypes} onChange={v => setNewEvent({...newEvent, type: v})} />
-                   <button onClick={addTournamentEvent} className="w-full py-5 bg-purple-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save</button>
+                   <button onClick={addTournamentEvent} className="w-full py-5 bg-purple-600 rounded-[2.5rem] font-black uppercase text-xs mt-4">Save to Cloud</button>
                 </div>
               </div>
             )}
@@ -388,12 +425,15 @@ export default function App() {
                  {coaches.filter(c => linkedCoachIds.includes(c.id)).map(c => (
                    <div key={c.id} className="p-6 bg-slate-900 rounded-[2.5rem] border border-blue-500/30 flex items-center justify-between">
                      <div className="flex gap-4 items-center">
-                       <div className="w-12 h-12 bg-blue-600/20 rounded-2xl flex items-center justify-center font-bold text-blue-500">{c.name[0]}</div>
+                       <div className="w-12 h-12 bg-blue-600/20 rounded-2xl flex items-center justify-center font-bold text-blue-500">{c.name ? c.name[0] : 'C'}</div>
                        <div><h4 className="font-bold">{c.name}</h4><p className="text-[10px] text-blue-500 font-bold uppercase">{c.specialty}</p></div>
                      </div>
                      <CheckCircle2 size={20} className="text-blue-500" />
                    </div>
                  ))}
+                 {coaches.filter(c => linkedCoachIds.includes(c.id)).length === 0 && (
+                     <p className="text-center text-slate-600 text-xs font-bold py-10 uppercase">No coaches linked</p>
+                 )}
                </div>
              )}
 
@@ -404,7 +444,7 @@ export default function App() {
                    <div key={c.id} className="p-6 bg-slate-900 rounded-[2.5rem] border border-white/5 space-y-4">
                       <div className="flex justify-between items-start">
                         <div className="flex gap-4">
-                           <div className="w-12 h-12 bg-slate-800 rounded-2xl flex items-center justify-center font-bold text-slate-500">{c.name[0]}</div>
+                           <div className="w-12 h-12 bg-slate-800 rounded-2xl flex items-center justify-center font-bold text-slate-500">{c.name ? c.name[0] : 'C'}</div>
                            <div>
                              <h4 className="font-bold flex items-center gap-2">{c.name} <button onClick={() => { setEditingCoach(c); setSubView('editCoach'); }}><Edit3 size={12} className="text-slate-600" /></button></h4>
                              <p className="text-[10px] text-slate-400 font-bold uppercase">{c.specialty}</p>
@@ -426,7 +466,7 @@ export default function App() {
                     <div className="space-y-1"><label className="text-[9px] uppercase font-black text-slate-500 block">Name</label><input type="text" value={editingCoach.name} onChange={e => setEditingCoach({...editingCoach, name: e.target.value})} className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold outline-none" /></div>
                     <div className="space-y-1"><label className="text-[9px] uppercase font-black text-slate-500 block">Specialty</label><input type="text" value={editingCoach.specialty} onChange={e => setEditingCoach({...editingCoach, specialty: e.target.value})} className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold outline-none" /></div>
                     <div className="space-y-1"><label className="text-[9px] uppercase font-black text-slate-500 block">Exp</label><input type="text" value={editingCoach.exp} onChange={e => setEditingCoach({...editingCoach, exp: e.target.value})} className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold outline-none" /></div>
-                    <button onClick={manageCoach} className="w-full py-5 bg-blue-600 rounded-2xl font-black uppercase text-xs mt-4">Save</button>
+                    <button onClick={manageCoach} className="w-full py-5 bg-blue-600 rounded-2xl font-black uppercase text-xs mt-4">Save to Cloud</button>
                   </div>
                </div>
              )}
