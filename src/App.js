@@ -45,7 +45,7 @@ const DICT = {
     rankings: "Rankings",
     hub: "Hub",
     profile: "Profile",
-    roster: "Roster",
+    roster: "Players",
     database: "Database",
     diet: "Diet",
     scanMeal: "Scan Your Meal",
@@ -108,11 +108,11 @@ const DICT = {
 
 // --- THEME DEFINITIONS ---
 const THEMES = {
-  dark: { id: 'dark', name: 'Dark', bg: '#050508', card: 'bg-slate-900', text: 'text-slate-100', border: 'border-white/5', accent: 'blue' },
-  midnight: { id: 'midnight', name: 'Midnight Blue', bg: '#0a0a1a', card: 'bg-indigo-950', text: 'text-slate-100', border: 'border-indigo-500/10', accent: 'indigo' },
-  emerald: { id: 'emerald', name: 'Emerald', bg: '#050a08', card: 'bg-emerald-950', text: 'text-slate-100', border: 'border-emerald-500/10', accent: 'emerald' },
-  crimson: { id: 'crimson', name: 'Crimson', bg: '#0a0505', card: 'bg-red-950', text: 'text-slate-100', border: 'border-red-500/10', accent: 'red' },
-  sunset: { id: 'sunset', name: 'Sunset', bg: '#0a0805', card: 'bg-orange-950', text: 'text-slate-100', border: 'border-orange-500/10', accent: 'orange' }
+  dark: { id: 'dark', name: 'Dark', bg: '#050508', card: 'bg-slate-900', text: 'text-slate-100', border: 'border-white/5', accent: '#3b82f6' },
+  midnight: { id: 'midnight', name: 'Midnight Blue', bg: '#0a0a1a', card: 'bg-indigo-950', text: 'text-slate-100', border: 'border-indigo-500/10', accent: '#6366f1' },
+  emerald: { id: 'emerald', name: 'Emerald', bg: '#050a08', card: 'bg-emerald-950', text: 'text-slate-100', border: 'border-emerald-500/10', accent: '#10b981' },
+  crimson: { id: 'crimson', name: 'Crimson', bg: '#0a0505', card: 'bg-red-950', text: 'text-slate-100', border: 'border-red-500/10', accent: '#ef4444' },
+  sunset: { id: 'sunset', name: 'Sunset', bg: '#0a0805', card: 'bg-orange-950', text: 'text-slate-100', border: 'border-orange-500/10', accent: '#f97316' }
 };
 
 // --- DEFAULT ACADEMY SETTINGS ---
@@ -1224,9 +1224,10 @@ export default function App() {
                      <button key={theme.id} onClick={() => setAcademySettings({...academySettings, theme: theme.id})} 
                        className={`p-3 rounded-xl border text-xs font-black uppercase tracking-widest flex items-center gap-2 transition-all ${
                          academySettings.theme === theme.id 
-                           ? `border-${theme.accent}-500 bg-${theme.accent}-500/20 text-${theme.accent}-400` 
+                           ? '' 
                            : 'border-white/10 bg-slate-950 text-slate-500'
-                       }`}>
+                       }`}
+                       style={academySettings.theme === theme.id ? { borderColor: theme.accent, backgroundColor: theme.accent + '33', color: theme.accent } : {}}>
                        <div className="w-4 h-4 rounded-full" style={{ backgroundColor: theme.bg, border: '1px solid rgba(255,255,255,0.2)' }}></div>
                        {theme.name}
                      </button>
@@ -1386,11 +1387,11 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player 1</label>
-                    <input type="text" value={newMatch.player1Name} onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} placeholder="Player 1 name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                    <input type="text" value={newMatch.player1Name} onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} placeholder="Player 1 Name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
                   </div>
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player 2</label>
-                    <input type="text" value={newMatch.player2Name} onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} placeholder="Player 2 name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                    <input type="text" value={newMatch.player2Name} onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} placeholder="Player 2 Name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
                   </div>
                 </div>
 
