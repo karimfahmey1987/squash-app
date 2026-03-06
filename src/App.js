@@ -259,10 +259,13 @@ export default function App() {
   // Match States
   const [matches, setMatches] = useState([]);
   const [newMatch, setNewMatch] = useState({ player1Name: '', player2Name: '', sport: 'Squash', games: [{ p1: '', p2: '', comment: '' }], comments: '' });
+  const [addingNewPlayer1, setAddingNewPlayer1] = useState(false);
+  const [addingNewPlayer2, setAddingNewPlayer2] = useState(false);
 
   // Subscription/Fee States
   const [subscriptions, setSubscriptions] = useState([]);
   const [newSubscription, setNewSubscription] = useState({ playerName: '', plan: 'Monthly Basic', amount: '', sport: 'Squash' });
+  const [addingNewSubPlayer, setAddingNewSubPlayer] = useState(false);
 
   // Court Fee Settings
   const [courtFees, setCourtFees] = useState({ 'Squash': 100, 'Tennis': 120, 'Padel': 150 });
@@ -514,7 +517,7 @@ export default function App() {
     try {
       await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId));
       // Also remove from leaderboard if exists
-      try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberId)); } catch (e) { /* ignore */ }
+      try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberId)); } catch (e) { console.warn("Leaderboard entry not found for member:", memberId); }
     } catch (err) {
       console.error("Delete member error:", err);
     }
@@ -603,6 +606,8 @@ export default function App() {
       recordedBy: user.uid, createdAt: Date.now()
     });
     setNewMatch({ player1Name: '', player2Name: '', sport: 'Squash', games: [{ p1: '', p2: '', comment: '' }], comments: '' });
+    setAddingNewPlayer1(false);
+    setAddingNewPlayer2(false);
     setSubView('menu');
   };
 
@@ -623,6 +628,7 @@ export default function App() {
       status: 'active', createdBy: user.uid, createdAt: Date.now()
     });
     setNewSubscription({ playerName: '', plan: 'Monthly Basic', amount: '', sport: 'Squash' });
+    setAddingNewSubPlayer(false);
     setSubView('menu');
   };
 
@@ -1607,24 +1613,38 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player 1</label>
-                    <select value={newMatch.player1Name} onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
-                      <option value="">Select Player</option>
-                      {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
-                      <option value="__new__">+ Add New Player</option>
-                    </select>
-                    {newMatch.player1Name === '__new__' && (
-                      <input type="text" onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} placeholder="New player name" className="w-full bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none mt-2" />
+                    {!addingNewPlayer1 ? (
+                      <select value={newMatch.player1Name} onChange={e => {
+                        if (e.target.value === '__new__') { setAddingNewPlayer1(true); setNewMatch({...newMatch, player1Name: ''}); }
+                        else setNewMatch({...newMatch, player1Name: e.target.value});
+                      }} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
+                        <option value="">Select Player</option>
+                        {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
+                        <option value="__new__">+ Add New Player</option>
+                      </select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input type="text" value={newMatch.player1Name} onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} placeholder="New player name" className="flex-1 bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none" />
+                        <button onClick={() => setAddingNewPlayer1(false)} className="text-[9px] text-slate-500 font-black uppercase px-2">Cancel</button>
+                      </div>
                     )}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player 2</label>
-                    <select value={newMatch.player2Name} onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
-                      <option value="">Select Player</option>
-                      {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
-                      <option value="__new__">+ Add New Player</option>
-                    </select>
-                    {newMatch.player2Name === '__new__' && (
-                      <input type="text" onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} placeholder="New player name" className="w-full bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none mt-2" />
+                    {!addingNewPlayer2 ? (
+                      <select value={newMatch.player2Name} onChange={e => {
+                        if (e.target.value === '__new__') { setAddingNewPlayer2(true); setNewMatch({...newMatch, player2Name: ''}); }
+                        else setNewMatch({...newMatch, player2Name: e.target.value});
+                      }} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
+                        <option value="">Select Player</option>
+                        {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
+                        <option value="__new__">+ Add New Player</option>
+                      </select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input type="text" value={newMatch.player2Name} onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} placeholder="New player name" className="flex-1 bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none" />
+                        <button onClick={() => setAddingNewPlayer2(false)} className="text-[9px] text-slate-500 font-black uppercase px-2">Cancel</button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1710,13 +1730,20 @@ export default function App() {
                 <div className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player Name</label>
-                    <select value={newSubscription.playerName} onChange={e => setNewSubscription({...newSubscription, playerName: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
-                      <option value="">Select Player</option>
-                      {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
-                      <option value="__new__">+ Add New Player</option>
-                    </select>
-                    {newSubscription.playerName === '__new__' && (
-                      <input type="text" onChange={e => setNewSubscription({...newSubscription, playerName: e.target.value})} placeholder="New player name" className="w-full bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none mt-2" />
+                    {!addingNewSubPlayer ? (
+                      <select value={newSubscription.playerName} onChange={e => {
+                        if (e.target.value === '__new__') { setAddingNewSubPlayer(true); setNewSubscription({...newSubscription, playerName: ''}); }
+                        else setNewSubscription({...newSubscription, playerName: e.target.value});
+                      }} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
+                        <option value="">Select Player</option>
+                        {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
+                        <option value="__new__">+ Add New Player</option>
+                      </select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input type="text" value={newSubscription.playerName} onChange={e => setNewSubscription({...newSubscription, playerName: e.target.value})} placeholder="New player name" className="flex-1 bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none" />
+                        <button onClick={() => setAddingNewSubPlayer(false)} className="text-[9px] text-slate-500 font-black uppercase px-2">Cancel</button>
+                      </div>
                     )}
                   </div>
                   <Select label="Sport" value={newSubscription.sport} options={getAcademySports()} onChange={v => setNewSubscription({...newSubscription, sport: v})} />
