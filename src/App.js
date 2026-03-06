@@ -62,7 +62,13 @@ const DICT = {
     subscriptions: "Subscriptions",
     addSubscription: "Add Subscription",
     groupTraining: "Group Training",
-    sport: "Sport"
+    sport: "Sport",
+    ageGroups: "Age Groups",
+    settings: "Settings",
+    academyName: "Academy Name",
+    theme: "Theme",
+    primarySport: "Primary Sport",
+    saveSettings: "Save Settings"
   },
   ar: {
     academy: "أكاديمية النخبة",
@@ -90,8 +96,30 @@ const DICT = {
     subscriptions: "الاشتراكات",
     addSubscription: "إضافة اشتراك",
     groupTraining: "تدريب جماعي",
-    sport: "الرياضة"
+    sport: "الرياضة",
+    ageGroups: "الفئات العمرية",
+    settings: "الإعدادات",
+    academyName: "اسم الأكاديمية",
+    theme: "المظهر",
+    primarySport: "الرياضة الأساسية",
+    saveSettings: "حفظ الإعدادات"
   }
+};
+
+// --- THEME DEFINITIONS ---
+const THEMES = {
+  dark: { id: 'dark', name: 'Dark', bg: '#050508', card: 'bg-slate-900', text: 'text-slate-100', border: 'border-white/5', accent: 'blue' },
+  midnight: { id: 'midnight', name: 'Midnight Blue', bg: '#0a0a1a', card: 'bg-indigo-950', text: 'text-slate-100', border: 'border-indigo-500/10', accent: 'indigo' },
+  emerald: { id: 'emerald', name: 'Emerald', bg: '#050a08', card: 'bg-emerald-950', text: 'text-slate-100', border: 'border-emerald-500/10', accent: 'emerald' },
+  crimson: { id: 'crimson', name: 'Crimson', bg: '#0a0505', card: 'bg-red-950', text: 'text-slate-100', border: 'border-red-500/10', accent: 'red' },
+  sunset: { id: 'sunset', name: 'Sunset', bg: '#0a0805', card: 'bg-orange-950', text: 'text-slate-100', border: 'border-orange-500/10', accent: 'orange' }
+};
+
+// --- DEFAULT ACADEMY SETTINGS ---
+const DEFAULT_ACADEMY_SETTINGS = {
+  academyName: 'Elite Academy',
+  theme: 'dark',
+  primarySport: 'Squash'
 };
 
 // --- DEFAULT MASTER DATA ---
@@ -200,7 +228,7 @@ export default function App() {
   
   // Onboarding States
   const [onboardName, setOnboardName] = useState('');
-  const [onboardRole, setOnboardRole] = useState('player');
+  const [onboardRoles, setOnboardRoles] = useState(['player']);
 
   const [newSession, setNewSession] = useState({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash' });
   
@@ -228,6 +256,15 @@ export default function App() {
   // Compare States
   const [comparePlayer1, setComparePlayer1] = useState('');
   const [comparePlayer2, setComparePlayer2] = useState('');
+
+  // Academy Settings (Admin configurable)
+  const [academySettings, setAcademySettings] = useState(DEFAULT_ACADEMY_SETTINGS);
+
+  // Active role (for multi-role users)
+  const [activeRole, setActiveRole] = useState(null);
+
+  // Derived theme
+  const currentTheme = THEMES[academySettings.theme] || THEMES.dark;
 
   // AI & Video References
   const videoRef = useRef(null);
@@ -269,9 +306,15 @@ export default function App() {
             setAuthError(null);
           } else {
             if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-              await signInWithCustomToken(auth, __initial_auth_token);
+              try {
+                await signInWithCustomToken(auth, __initial_auth_token);
+              } catch (tokenErr) {
+                console.error("Custom token sign-in failed:", tokenErr);
+                setUser(null);
+              }
+            } else {
+              setUser(null);
             }
-            setUser(null);
           }
           setAuthLoading(false);
         });
@@ -334,7 +377,10 @@ export default function App() {
     const feesRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'court_fees');
     const unsubFees = onSnapshot(feesRef, (s) => { if (s.exists()) setCourtFees(s.data()); }, errFn);
 
-    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); };
+    const academyRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'academy');
+    const unsubAcademy = onSnapshot(academyRef, (s) => { if (s.exists()) setAcademySettings({ ...DEFAULT_ACADEMY_SETTINGS, ...s.data() }); }, errFn);
+
+    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); };
   }, [user]);
 
   // --- TIMERS ---
@@ -347,23 +393,33 @@ export default function App() {
 
   // --- ACTIONS ---
   const saveProfileSetup = async () => {
-    if (!user ||!onboardName.trim()) return;
+    if (!user ||!onboardName.trim() || onboardRoles.length === 0) return;
+    const primaryRole = onboardRoles[0];
     const initialProfile = { 
         name: onboardName, 
-        role: onboardRole, 
-        academy: "Elite Academy",
-        sp: onboardRole === 'player'? 1200 : 0,
+        role: primaryRole,
+        roles: onboardRoles,
+        academy: academySettings.academyName || "Elite Academy",
+        sp: onboardRoles.includes('player') ? 1200 : 0,
         category: masterData.categories?.[0] || 'PSA', 
-        sport: masterData.sports?.[0] || 'Squash',
+        sport: academySettings.primarySport || masterData.sports?.[0] || 'Squash',
         dob: '2000-01-01', height: 180, weight: 75, hand: 'Right', phase: 'Pre-Season',
         skills: { forehand: 50, backhand: 50, serve: 50, volley: 50, fitness: 50, tactics: 50 }
     };
     
     await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), initialProfile);
     
-    if (onboardRole === 'player') {
+    if (onboardRoles.includes('player')) {
         await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), { name: onboardName, sp: 1200, rank: masterData.categories?.[0] || 'PSA' });
     }
+  };
+
+  const toggleOnboardRole = (roleId) => {
+    setOnboardRoles(prev => 
+      prev.includes(roleId) 
+        ? prev.filter(r => r !== roleId) 
+        : [...prev, roleId]
+    );
   };
 
   const resetRole = async () => {
@@ -499,6 +555,12 @@ export default function App() {
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'court_fees'), courtFees);
   };
 
+  // --- ACADEMY SETTINGS (Admin) ---
+  const saveAcademySettings = async () => {
+    if (!user) return;
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'academy'), academySettings);
+  };
+
   // --- PLAYER COMPARISON HELPERS ---
   const getPlayersNearNextGroup = () => {
     if (!leaderboard) return [];
@@ -507,7 +569,7 @@ export default function App() {
       if (age == null) return false;
       const currentGroup = getAgeGroup(age);
       const nextGroup = getNextAgeGroup(currentGroup);
-      if (!nextGroup) return false;
+      if (!nextGroup || nextGroup === 'Senior') return false;
       // Player is within 1 year of next age group boundary
       const groupAge = parseInt(nextGroup.replace('U', ''));
       return !isNaN(groupAge) && (groupAge - age) <= 1;
@@ -606,11 +668,12 @@ export default function App() {
   // --- ONBOARDING SCREEN (RBAC Role Selection) ---
   if (!profile) {
       return (
-          <div className="min-h-screen bg-[#050508] text-white p-6 flex flex-col justify-center max-w-md mx-auto relative overflow-hidden">
+          <div className="min-h-screen text-white p-6 flex flex-col justify-center max-w-md mx-auto relative overflow-hidden" style={{ backgroundColor: currentTheme.bg }}>
               <Zap size={200} className="absolute -top-10 -right-10 text-blue-600/10 -rotate-12" />
               <div className="relative z-10 space-y-8 animate-in slide-in-from-bottom-8">
-                  <div>
-                      <h1 className="text-4xl font-black italic tracking-tighter uppercase leading-none mb-2">Elite OS</h1>
+                  <div className="text-center">
+                      {academySettings.logoUrl && <img src={academySettings.logoUrl} alt="Logo" className="w-16 h-16 rounded-2xl mx-auto mb-4 object-cover" />}
+                      <h1 className="text-4xl font-black italic tracking-tighter uppercase leading-none mb-2">{academySettings.academyName || 'Elite OS'}</h1>
                       <p className="text-xs font-bold text-blue-500 uppercase tracking-widest">Racket Sports Academy</p>
                   </div>
                   <div className="space-y-2">
@@ -618,24 +681,25 @@ export default function App() {
                       <input type="text" placeholder="Enter Full Name" value={onboardName} onChange={e => setOnboardName(e.target.value)} className="w-full bg-slate-900 border border-white/10 p-5 rounded-2xl font-bold text-lg outline-none focus:border-blue-500 transition-colors" />
                   </div>
                   <div className="space-y-3">
-                      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Select Authority Role</label>
+                      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Select Roles (one or more)</label>
                       {APP_ROLES.map(r => {
                           const IconComponent = r.icon;
+                          const isSelected = onboardRoles.includes(r.id);
                           return (
-                              <button key={r.id} onClick={() => setOnboardRole(r.id)} className={`w-full p-4 rounded-2xl border transition-all flex items-center gap-4 ${onboardRole === r.id? `bg-slate-900 border-${r.bg.split('-')[4]}-500 shadow-xl shadow-${r.bg.split('-')[4]}-500/20` : 'bg-slate-950 border-white/5 text-slate-500 hover:bg-slate-900'}`}>
-                                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${onboardRole === r.id? r.bg + ' text-white' : 'bg-slate-800'}`}>
+                              <button key={r.id} onClick={() => toggleOnboardRole(r.id)} className={`w-full p-4 rounded-2xl border transition-all flex items-center gap-4 ${isSelected ? `bg-slate-900 border-${r.bg.split('-')[4]}-500 shadow-xl shadow-${r.bg.split('-')[4]}-500/20` : 'bg-slate-950 border-white/5 text-slate-500 hover:bg-slate-900'}`}>
+                                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${isSelected ? r.bg + ' text-white' : 'bg-slate-800'}`}>
                                       <IconComponent size={20} />
                                   </div>
                                   <div className="text-left flex-1">
-                                      <h3 className={`font-black uppercase tracking-wide ${onboardRole === r.id? r.color : 'text-slate-300'}`}>{r.title}</h3>
+                                      <h3 className={`font-black uppercase tracking-wide ${isSelected ? r.color : 'text-slate-300'}`}>{r.title}</h3>
                                       <p className="text-[9px] uppercase tracking-widest font-bold mt-1 opacity-70">{r.desc}</p>
                                   </div>
-                                  {onboardRole === r.id && <CheckCircle2 className={r.color} />}
+                                  {isSelected && <CheckCircle2 className={r.color} />}
                               </button>
                           );
                       })}
                   </div>
-                  <button onClick={saveProfileSetup} disabled={!onboardName.trim()} className="w-full py-5 bg-white text-black rounded-[2.5rem] font-black uppercase text-sm tracking-widest shadow-2xl disabled:opacity-50 transition-all active:scale-95 mt-4">
+                  <button onClick={saveProfileSetup} disabled={!onboardName.trim() || onboardRoles.length === 0} className="w-full py-5 bg-white text-black rounded-[2.5rem] font-black uppercase text-sm tracking-widest shadow-2xl disabled:opacity-50 transition-all active:scale-95 mt-4">
                       Initialize System
                   </button>
               </div>
@@ -643,32 +707,51 @@ export default function App() {
       );
   }
 
-  const isPlayer = profile.role === 'player';
-  const isCoach = profile.role === 'coach';
-  const isManager = profile.role === 'manager' || profile.role === 'admin';
-  const currentRole = APP_ROLES.find(r => r.id === profile.role) || APP_ROLES[0];
+  // Multi-role support: determine active role from profile
+  const userRoles = profile.roles || [profile.role];
+  const effectiveRole = activeRole && userRoles.includes(activeRole) ? activeRole : userRoles[0];
+  const isPlayer = effectiveRole === 'player';
+  const isCoach = effectiveRole === 'coach';
+  const isManager = effectiveRole === 'manager' || effectiveRole === 'admin';
+  const isAdmin = effectiveRole === 'admin' || userRoles.includes('admin');
+  const currentRole = APP_ROLES.find(r => r.id === effectiveRole) || APP_ROLES[0];
   const HeaderIcon = currentRole.icon;
 
   return (
-    <div className={`flex flex-col min-h-screen bg-[#050508] text-slate-100 font-sans ${isRTL? 'text-right' : 'text-left'}`} dir={isRTL? 'rtl' : 'ltr'}>
+    <div className={`flex flex-col min-h-screen ${currentTheme.text} font-sans ${isRTL? 'text-right' : 'text-left'}`} dir={isRTL? 'rtl' : 'ltr'} style={{ backgroundColor: currentTheme.bg }}>
       
-      <header className="p-6 bg-slate-900/40 backdrop-blur-xl border-b border-white/5 sticky top-0 z-50 flex justify-between items-center">
+      <header className={`p-6 ${currentTheme.card}/40 backdrop-blur-xl border-b ${currentTheme.border} sticky top-0 z-50 flex justify-between items-center`}>
         <div className="flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-lg ${currentRole.bg}`}>
-              <HeaderIcon size={20} className="text-white" />
-          </div>
+          {academySettings.logoUrl ? (
+            <img src={academySettings.logoUrl} alt="Logo" className="w-10 h-10 rounded-xl object-cover shadow-lg" />
+          ) : (
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-lg ${currentRole.bg}`}>
+                <HeaderIcon size={20} className="text-white" />
+            </div>
+          )}
           <div>
-            <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{t('academy')}</h1>
-            <p className="text-[9px] font-bold text-slate-400 tracking-widest uppercase mt-1">{currentRole.title}</p>
+            <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{academySettings.academyName || t('academy')}</h1>
+            <p className="text-[9px] font-bold text-slate-400 tracking-widest uppercase mt-1">{currentRole.title}{userRoles.length > 1 ? ` +${userRoles.length - 1}` : ''}</p>
           </div>
         </div>
         <div className="flex gap-2">
             <button onClick={() => setLang(lang === 'en'? 'ar' : 'en')} className="px-3 py-2 bg-slate-800 text-white border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95">
                 {lang === 'en'? 'عربي' : 'EN'}
             </button>
-            <button onClick={resetRole} className="px-3 py-2 bg-orange-500/10 text-orange-500 border border-orange-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                {t('switchRole')}
-            </button>
+            {userRoles.length > 1 && (
+              <select 
+                value={effectiveRole} 
+                onChange={e => setActiveRole(e.target.value)} 
+                className="px-2 py-2 bg-slate-800 text-white border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest outline-none"
+              >
+                {userRoles.map(r => <option key={r} value={r}>{APP_ROLES.find(ar => ar.id === r)?.title || r}</option>)}
+              </select>
+            )}
+            {userRoles.length <= 1 && (
+              <button onClick={resetRole} className="px-3 py-2 bg-orange-500/10 text-orange-500 border border-orange-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+                  {t('switchRole')}
+              </button>
+            )}
             <button onClick={handleSignOut} className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
                 <LogOut size={12}/>
             </button>
@@ -942,7 +1025,7 @@ export default function App() {
              <div className="flex gap-2 mb-4">
                <button onClick={() => setSubView('menu')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'menu' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('rankings')}</button>
                <button onClick={() => setSubView('compare')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'compare' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('compare')}</button>
-               <button onClick={() => setSubView('ageGroups')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'ageGroups' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>Age Groups</button>
+               <button onClick={() => setSubView('ageGroups')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'ageGroups' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('ageGroups')}</button>
              </div>
 
              {subView === 'menu' && (
@@ -1019,7 +1102,7 @@ export default function App() {
 
              {subView === 'ageGroups' && (
                <div className="space-y-6">
-                 <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><Award size={24} className="text-yellow-500" /> Age Groups</h2>
+                 <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><Award size={24} className="text-yellow-500" /> {t('ageGroups')}</h2>
                  
                  {/* Players near next age group */}
                  {(() => {
@@ -1110,6 +1193,50 @@ export default function App() {
                   <button onClick={saveCourtFees} className="w-full py-3 bg-emerald-600 rounded-xl font-black uppercase text-xs tracking-widest">Save Fees</button>
                </div>
             </div>
+
+            {/* Academy Settings (Admin Only) */}
+            {isAdmin && (
+            <div className={`${currentTheme.card} p-6 rounded-[2.5rem] border ${currentTheme.border} space-y-6`}>
+               <h3 className="text-lg font-black italic uppercase tracking-tighter flex items-center gap-3"><Shield size={20} className="text-red-500" /> {t('settings')}</h3>
+               
+               <div className="space-y-1">
+                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('academyName')}</label>
+                 <input type="text" value={academySettings.academyName} onChange={e => setAcademySettings({...academySettings, academyName: e.target.value})} placeholder="Academy Name" className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none focus:border-blue-500 transition-colors" />
+               </div>
+
+               <div className="space-y-1">
+                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Academy Logo URL</label>
+                 <input type="url" value={academySettings.logoUrl || ''} onChange={e => setAcademySettings({...academySettings, logoUrl: e.target.value})} placeholder="https://example.com/logo.png" className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none focus:border-blue-500 transition-colors" />
+                 {academySettings.logoUrl && (
+                   <div className="mt-2 flex items-center gap-3">
+                     <img src={academySettings.logoUrl} alt="Preview" className="w-12 h-12 rounded-xl object-cover border border-white/10" />
+                     <span className="text-[9px] text-slate-500 font-bold uppercase">Logo Preview</span>
+                   </div>
+                 )}
+               </div>
+
+               <Select label={t('primarySport')} value={academySettings.primarySport} options={masterData.sports} onChange={v => setAcademySettings({...academySettings, primarySport: v})} />
+
+               <div className="space-y-2">
+                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('theme')}</label>
+                 <div className="grid grid-cols-2 gap-2">
+                   {Object.values(THEMES).map(theme => (
+                     <button key={theme.id} onClick={() => setAcademySettings({...academySettings, theme: theme.id})} 
+                       className={`p-3 rounded-xl border text-xs font-black uppercase tracking-widest flex items-center gap-2 transition-all ${
+                         academySettings.theme === theme.id 
+                           ? `border-${theme.accent}-500 bg-${theme.accent}-500/20 text-${theme.accent}-400` 
+                           : 'border-white/10 bg-slate-950 text-slate-500'
+                       }`}>
+                       <div className="w-4 h-4 rounded-full" style={{ backgroundColor: theme.bg, border: '1px solid rgba(255,255,255,0.2)' }}></div>
+                       {theme.name}
+                     </button>
+                   ))}
+                 </div>
+               </div>
+
+               <button onClick={saveAcademySettings} className="w-full py-4 bg-red-600 rounded-[2rem] font-black uppercase text-xs tracking-widest shadow-xl shadow-red-500/20">{t('saveSettings')}</button>
+            </div>
+            )}
           </div>
         )}
 

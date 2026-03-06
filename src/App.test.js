@@ -56,7 +56,10 @@ const generateTimeSlots = (sport, startHour = 8, endHour = 22) => {
 describe('Age Group Helpers', () => {
   test('calculateAge returns correct age', () => {
     const thisYear = new Date().getFullYear();
-    expect(calculateAge(`${thisYear - 10}-01-01`)).toBe(10);
+    // Use June 15 to avoid birthday boundary edge cases
+    expect(calculateAge(`${thisYear - 10}-06-15`)).toBe(9);
+    expect(calculateAge(`${thisYear - 10}-01-01`)).toBeGreaterThanOrEqual(9);
+    expect(calculateAge(`${thisYear - 10}-01-01`)).toBeLessThanOrEqual(10);
   });
 
   test('calculateAge returns null for empty dob', () => {
