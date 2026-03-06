@@ -63,12 +63,19 @@ const DICT = {
     addSubscription: "Add Subscription",
     groupTraining: "Group Training",
     sport: "Sport",
-    ageGroups: "Age Groups",
+    categories: "Categories",
     settings: "Settings",
     academyName: "Academy Name",
     theme: "Theme",
     primarySport: "Primary Sport",
-    saveSettings: "Save Settings"
+    academySports: "Academy Sports",
+    saveSettings: "Save Settings",
+    addPlayer: "Add Player",
+    addCoach: "Add Coach",
+    members: "Members",
+    coaches: "Coaches",
+    players: "Players",
+    addNew: "Add New"
   },
   ar: {
     academy: "أكاديمية النخبة",
@@ -97,12 +104,19 @@ const DICT = {
     addSubscription: "إضافة اشتراك",
     groupTraining: "تدريب جماعي",
     sport: "الرياضة",
-    ageGroups: "الفئات العمرية",
+    categories: "الفئات",
     settings: "الإعدادات",
     academyName: "اسم الأكاديمية",
     theme: "المظهر",
     primarySport: "الرياضة الأساسية",
-    saveSettings: "حفظ الإعدادات"
+    academySports: "رياضات الأكاديمية",
+    saveSettings: "حفظ الإعدادات",
+    addPlayer: "إضافة لاعب",
+    addCoach: "إضافة مدرب",
+    members: "الأعضاء",
+    coaches: "المدربين",
+    players: "اللاعبين",
+    addNew: "إضافة جديد"
   }
 };
 
@@ -119,12 +133,13 @@ const THEMES = {
 const DEFAULT_ACADEMY_SETTINGS = {
   academyName: 'Elite Academy',
   theme: 'dark',
-  primarySport: 'Squash'
+  primarySport: 'Squash',
+  academySports: ['Squash']
 };
 
 // --- DEFAULT MASTER DATA ---
 const DEFAULT_MASTER_DATA = {
-  categories: ['PSA', 'WSA', 'Junior'],
+  categories: ['U9', 'U11', 'U13', 'U15', 'U17', 'U19', 'Senior'],
   rackets: ['Head', 'Dunlop', 'Wilson', 'Prince'],
   strings: ['Solinco', 'Luxilon', 'Babolat'],
   shoes: ['ASICS', 'Adidas', 'Nike'],
@@ -135,7 +150,6 @@ const DEFAULT_MASTER_DATA = {
   tournamentTypes: ['Local', 'Regional', 'National'],
   sports: ['Squash', 'Tennis', 'Padel'],
   courts: ['Court 1', 'Court 2', 'Court 3', 'Court 4'],
-  ageGroups: ['U9', 'U11', 'U13', 'U15', 'U17', 'U19', 'Senior'],
   subscriptionPlans: ['Monthly Basic', 'Monthly Premium', 'Quarterly', 'Annual']
 };
 
@@ -230,7 +244,7 @@ export default function App() {
   const [onboardName, setOnboardName] = useState('');
   const [onboardRoles, setOnboardRoles] = useState(['player']);
 
-  const [newSession, setNewSession] = useState({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash' });
+  const [newSession, setNewSession] = useState({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash', coachName: '', playerName: '' });
   
   // Admin DB Editing States
   const [editingDbCategory, setEditingDbCategory] = useState('rackets');
@@ -262,6 +276,13 @@ export default function App() {
 
   // Active role (for multi-role users)
   const [activeRole, setActiveRole] = useState(null);
+
+  // Members/Roster management (for manager/admin)
+  const [members, setMembers] = useState([]);
+  const [newMember, setNewMember] = useState({ name: '', memberRole: 'player', sport: 'Squash', category: 'Senior' });
+
+  // Shared schedule (for manager/admin sessions)
+  const [sharedSchedule, setSharedSchedule] = useState([]);
 
   // Derived theme
   const currentTheme = THEMES[academySettings.theme] || THEMES.dark;
@@ -380,7 +401,13 @@ export default function App() {
     const academyRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'academy');
     const unsubAcademy = onSnapshot(academyRef, (s) => { if (s.exists()) setAcademySettings({ ...DEFAULT_ACADEMY_SETTINGS, ...s.data() }); }, errFn);
 
-    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); };
+    const membersRef = collection(db, 'artifacts', appId, 'public', 'data', 'members');
+    const unsubMembers = onSnapshot(query(membersRef), (s) => setMembers(s.docs.map(d => ({ id: d.id, ...d.data() }))), errFn);
+
+    const sharedSchedRef = collection(db, 'artifacts', appId, 'public', 'data', 'shared_schedule');
+    const unsubSharedSched = onSnapshot(query(sharedSchedRef), (s) => setSharedSchedule(s.docs.map(d => ({ id: d.id, ...d.data() }))), errFn);
+
+    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); unsubMembers(); unsubSharedSched(); };
   }, [user]);
 
   // --- TIMERS ---
@@ -401,7 +428,7 @@ export default function App() {
         roles: onboardRoles,
         academy: academySettings.academyName || "Elite Academy",
         sp: onboardRoles.includes('player') ? 1200 : 0,
-        category: masterData.categories?.[0] || 'PSA', 
+        category: getAgeGroup(calculateAge('2000-01-01')),
         sport: academySettings.primarySport || masterData.sports?.[0] || 'Squash',
         dob: '2000-01-01', height: 180, weight: 75, hand: 'Right', phase: 'Pre-Season',
         skills: { forehand: 50, backhand: 50, serve: 50, volley: 50, fitness: 50, tactics: 50 }
@@ -410,7 +437,7 @@ export default function App() {
     await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), initialProfile);
     
     if (onboardRoles.includes('player')) {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), { name: onboardName, sp: 1200, rank: masterData.categories?.[0] || 'PSA' });
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), { name: onboardName, sp: 1200, rank: getAgeGroup(calculateAge('2000-01-01')) });
     }
   };
 
@@ -449,10 +476,56 @@ export default function App() {
 
   const addScheduleToCloud = async () => {
     if (!user) return;
-    await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'schedule'), {
-     ...newSession, date: selectedDate, createdAt: Date.now()
-    });
+    if (isManager || isAdmin) {
+      // Manager/admin create shared sessions between coaches and players
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'shared_schedule'), {
+        ...newSession, date: selectedDate, createdAt: Date.now(), createdBy: user.uid
+      });
+    } else {
+      await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'schedule'), {
+        ...newSession, date: selectedDate, createdAt: Date.now()
+      });
+    }
+    setNewSession({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash', coachName: '', playerName: '' });
     setSubView('menu');
+  };
+
+  // --- MEMBER MANAGEMENT (Manager/Admin) ---
+  const addMember = async () => {
+    if (!user || !newMember.name.trim()) return;
+    const memberDoc = await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), {
+      ...newMember,
+      createdBy: user.uid,
+      createdAt: Date.now()
+    });
+    // If adding a player, also add to leaderboard
+    if (newMember.memberRole === 'player') {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberDoc.id), {
+        name: newMember.name,
+        sp: 0,
+        rank: newMember.category || 'Senior',
+        sport: newMember.sport || 'Squash'
+      });
+    }
+    setNewMember({ name: '', memberRole: 'player', sport: 'Squash', category: 'Senior' });
+  };
+
+  const deleteMember = async (memberId) => {
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId));
+      // Also remove from leaderboard if exists
+      try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberId)); } catch (e) { /* ignore */ }
+    } catch (err) {
+      console.error("Delete member error:", err);
+    }
+  };
+
+  const deleteSharedSession = async (sessionId) => {
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'shared_schedule', sessionId));
+    } catch (err) {
+      console.error("Delete shared session error:", err);
+    }
   };
 
   const addMasterItem = async () => {
@@ -486,7 +559,11 @@ export default function App() {
 
   const cancelBooking = async (bookingId) => {
     if (!user) return;
-    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'court_bookings', bookingId));
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'court_bookings', bookingId));
+    } catch (err) {
+      console.error("Cancel booking error:", err);
+    }
   };
 
   const getBookedSlots = (court, date) => {
@@ -530,7 +607,11 @@ export default function App() {
   };
 
   const deleteMatch = async (matchId) => {
-    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'matches', matchId));
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'matches', matchId));
+    } catch (err) {
+      console.error("Delete match error:", err);
+    }
   };
 
   // --- SUBSCRIPTION ACTIONS ---
@@ -546,10 +627,21 @@ export default function App() {
   };
 
   const deleteSubscription = async (subId) => {
-    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'subscriptions', subId));
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'subscriptions', subId));
+    } catch (err) {
+      console.error("Delete subscription error:", err);
+    }
   };
 
-  // --- COURT FEE SETTINGS ---
+  // --- DELETE SCHEDULE HELPER ---
+  const deleteScheduleItem = async (itemId) => {
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'schedule', itemId));
+    } catch (err) {
+      console.error("Delete schedule error:", err);
+    }
+  };
   const saveCourtFees = async () => {
     if (!user) return;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'court_fees'), courtFees);
@@ -622,6 +714,32 @@ export default function App() {
   });
 
   // --- UI COMPONENTS ---
+
+  // Helper: get all player names from leaderboard and members
+  const getPlayerNames = () => {
+    const fromLeaderboard = (leaderboard || []).map(p => p.name).filter(Boolean);
+    const fromMembers = members.filter(m => m.memberRole === 'player').map(m => m.name).filter(Boolean);
+    return [...new Set([...fromLeaderboard, ...fromMembers])];
+  };
+
+  // Helper: get all coach names from members
+  const getCoachNames = () => {
+    return members.filter(m => m.memberRole === 'coach').map(m => m.name).filter(Boolean);
+  };
+
+  // Helper: get academy sports (for filtering)
+  const getAcademySports = () => {
+    return academySettings.academySports && academySettings.academySports.length > 0
+      ? academySettings.academySports
+      : [academySettings.primarySport || 'Squash'];
+  };
+
+  // Helper: filter matches by academy sports
+  const getFilteredMatches = () => {
+    const sports = getAcademySports();
+    return matches.filter(m => sports.includes(m.sport));
+  };
+
   const NavBtn = ({ icon: Icon, tab, label }) => (
     <button onClick={() => { setActiveTab(tab); setSubView('menu'); }} className={`flex flex-col items-center gap-1 transition-all ${activeTab === tab? 'text-blue-500 scale-110 font-black' : 'text-slate-500'}`}>
       <Icon size={22} />
@@ -775,18 +893,18 @@ export default function App() {
             {isCoach && (
               <div className="p-8 bg-gradient-to-br from-orange-500 to-red-600 rounded-[3rem] shadow-2xl relative overflow-hidden">
                  <div className="absolute -right-4 -bottom-4 opacity-10"><Activity size={140} /></div>
-                 <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">Active Athletes</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">14</h2></div>
-                 <p className="text-xs font-bold text-white mt-4">3 athletes need schedule updates.</p>
+                 <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">Active Athletes</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">{members.filter(m => m.memberRole === 'player').length || (leaderboard || []).length}</h2></div>
+                 <p className="text-xs font-bold text-white mt-4">{(schedule || []).filter(s => s.date === new Date().toISOString().split('T')[0]).length} sessions today.</p>
               </div>
             )}
 
             {isManager && (
               <div className="p-8 bg-gradient-to-br from-emerald-500 to-teal-700 rounded-[3rem] shadow-2xl relative overflow-hidden">
                  <div className="absolute -right-4 -bottom-4 opacity-10"><Briefcase size={140} /></div>
-                 <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">Academy MRR</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">$14,200</h2></div>
+                 <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">Academy MRR</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">{subscriptions.filter(s => s.status === 'active').reduce((sum, s) => sum + (s.amount || 0), 0)}</h2></div>
                  <div className="flex gap-4 mt-6">
-                    <div><p className="text-[10px] font-bold text-emerald-200 uppercase">Players</p><p className="text-xl font-black">142</p></div>
-                    <div><p className="text-[10px] font-bold text-emerald-200 uppercase">Coaches</p><p className="text-xl font-black">8</p></div>
+                    <div><p className="text-[10px] font-bold text-emerald-200 uppercase">Players</p><p className="text-xl font-black">{members.filter(m => m.memberRole === 'player').length || (leaderboard || []).length}</p></div>
+                    <div><p className="text-[10px] font-bold text-emerald-200 uppercase">Coaches</p><p className="text-xl font-black">{members.filter(m => m.memberRole === 'coach').length}</p></div>
                  </div>
               </div>
             )}
@@ -843,7 +961,7 @@ export default function App() {
                      <div className="p-4 bg-slate-900 rounded-2xl border border-white/5">
                        <div className="flex justify-between items-center">
                          <div>
-                           <p className="text-[9px] uppercase font-black text-slate-500">Age Group</p>
+                           <p className="text-[9px] uppercase font-black text-slate-500">Category</p>
                            <p className="text-lg font-black text-blue-500">{getAgeGroup(calculateAge(profile.dob))}</p>
                          </div>
                          <div className="text-end">
@@ -853,7 +971,7 @@ export default function App() {
                        </div>
                        {getNextAgeGroup(getAgeGroup(calculateAge(profile.dob))) && (
                          <p className="text-[9px] uppercase font-bold text-orange-400 mt-2">
-                           Next group: {getNextAgeGroup(getAgeGroup(calculateAge(profile.dob)))}
+                           Next category: {getNextAgeGroup(getAgeGroup(calculateAge(profile.dob)))}
                          </p>
                        )}
                      </div>
@@ -913,8 +1031,9 @@ export default function App() {
                   ))}
                 </div>
 
+                {/* Personal schedule items */}
                 <div className="space-y-4">
-                   {(schedule || []).filter(s => s.date === selectedDate).length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No sessions found</p>}
+                   {(schedule || []).filter(s => s.date === selectedDate).length === 0 && (sharedSchedule || []).filter(s => s.date === selectedDate).length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No sessions found</p>}
                    {(schedule || []).filter(s => s.date === selectedDate).map(item => (
                      <div key={item.id} className="p-5 bg-slate-900 rounded-[2rem] border border-white/5 flex items-center justify-between">
                         <div className="flex gap-4 items-center">
@@ -930,7 +1049,30 @@ export default function App() {
                           </div>
                         </div>
                         {(isPlayer || isCoach || isManager) && (
-                            <button onClick={() => deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'schedule', item.id))} className="p-2 text-slate-700 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
+                            <button onClick={() => deleteScheduleItem(item.id)} className="p-2 text-slate-700 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
+                        )}
+                     </div>
+                   ))}
+                   {/* Shared schedule items (from manager/admin) */}
+                   {(sharedSchedule || []).filter(s => s.date === selectedDate).map(item => (
+                     <div key={item.id} className="p-5 bg-slate-900 rounded-[2rem] border border-emerald-500/20 flex items-center justify-between">
+                        <div className="flex gap-4 items-center">
+                          <div className="text-center w-12 border-e border-white/5 pe-4">
+                            <p className="text-xs font-black text-emerald-500 italic">{item.time}</p>
+                          </div>
+                          <div>
+                            <p className="text-sm font-black uppercase tracking-tight flex items-center gap-2">
+                              {item.drill}
+                              {item.isGroup && <span className="text-[8px] bg-blue-600/20 text-blue-400 px-2 py-0.5 rounded-full font-bold">GROUP</span>}
+                              <span className="text-[8px] bg-emerald-600/20 text-emerald-400 px-2 py-0.5 rounded-full font-bold">SCHEDULED</span>
+                            </p>
+                            <p className="text-[9px] text-slate-500 uppercase font-bold">{item.duration} Mins • {item.sport || 'Squash'}</p>
+                            {item.coachName && <p className="text-[9px] text-orange-400 font-bold">Coach: {item.coachName}</p>}
+                            {item.playerName && <p className="text-[9px] text-blue-400 font-bold">Player: {item.playerName}</p>}
+                          </div>
+                        </div>
+                        {(isManager || isAdmin) && (
+                            <button onClick={() => deleteSharedSession(item.id)} className="p-2 text-slate-700 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
                         )}
                      </div>
                    ))}
@@ -945,6 +1087,12 @@ export default function App() {
                 <div className="space-y-4">
                    <Select label="Sport" value={newSession.sport || 'Squash'} options={masterData.sports} onChange={(v) => setNewSession({...newSession, sport: v, duration: String(SPORT_CONFIG[v]?.sessionMinutes || 60)})} />
                    <Select label="Select Drill" value={newSession.drill} options={masterData.drills} onChange={(v) => setNewSession({...newSession, drill: v})} />
+                   {(isManager || isAdmin) && (
+                     <>
+                       <Select label="Coach" value={newSession.coachName} options={['', ...getCoachNames()]} onChange={(v) => setNewSession({...newSession, coachName: v})} />
+                       <Select label="Player" value={newSession.playerName} options={['', ...getPlayerNames()]} onChange={(v) => setNewSession({...newSession, playerName: v})} />
+                     </>
+                   )}
                    <div className="grid grid-cols-2 gap-4">
                      <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block px-1">Time</label><input type="time" value={newSession.time} onChange={(e) => setNewSession({...newSession, time: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
                      <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block px-1">Duration (min)</label><input type="number" value={newSession.duration} onChange={(e) => setNewSession({...newSession, duration: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
@@ -1025,7 +1173,7 @@ export default function App() {
              <div className="flex gap-2 mb-4">
                <button onClick={() => setSubView('menu')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'menu' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('rankings')}</button>
                <button onClick={() => setSubView('compare')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'compare' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('compare')}</button>
-               <button onClick={() => setSubView('ageGroups')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'ageGroups' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('ageGroups')}</button>
+               <button onClick={() => setSubView('categories')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'categories' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('categories')}</button>
              </div>
 
              {subView === 'menu' && (
@@ -1086,7 +1234,7 @@ export default function App() {
                            ))}
                            <div className="flex justify-between items-center p-3 bg-slate-950 rounded-xl">
                              <span className="text-xs font-black text-blue-500">{p1?.dob ? getAgeGroup(calculateAge(p1.dob)) : '-'}</span>
-                             <span className="text-[10px] font-black text-slate-500 uppercase">Age Group</span>
+                             <span className="text-[10px] font-black text-slate-500 uppercase">Category</span>
                              <span className="text-xs font-black text-orange-500">{p2?.dob ? getAgeGroup(calculateAge(p2.dob)) : '-'}</span>
                            </div>
                          </div>
@@ -1100,17 +1248,17 @@ export default function App() {
                </div>
              )}
 
-             {subView === 'ageGroups' && (
+             {subView === 'categories' && (
                <div className="space-y-6">
-                 <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><Award size={24} className="text-yellow-500" /> {t('ageGroups')}</h2>
+                 <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><Award size={24} className="text-yellow-500" /> {t('categories')}</h2>
                  
-                 {/* Players near next age group */}
+                 {/* Players near next category */}
                  {(() => {
                    const nearNextGroup = getPlayersNearNextGroup();
                    return nearNextGroup.length > 0 && (
                      <div className="bg-orange-500/10 border border-orange-500/30 rounded-[2rem] p-5 space-y-3">
-                       <p className="text-[10px] font-black text-orange-400 uppercase tracking-widest">Players Near Next Age Group</p>
-                       <p className="text-[9px] text-slate-400">These players should train with and match against their next age group</p>
+                       <p className="text-[10px] font-black text-orange-400 uppercase tracking-widest">Players Near Next Category</p>
+                       <p className="text-[9px] text-slate-400">These players should train with and match against their next category</p>
                        {nearNextGroup.map(p => (
                          <div key={p.id} className="flex justify-between items-center p-3 bg-slate-950/50 rounded-xl">
                            <div>
@@ -1218,6 +1366,24 @@ export default function App() {
                <Select label={t('primarySport')} value={academySettings.primarySport} options={masterData.sports} onChange={v => setAcademySettings({...academySettings, primarySport: v})} />
 
                <div className="space-y-2">
+                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('academySports')}</label>
+                 <div className="flex flex-wrap gap-2">
+                   {(masterData.sports || []).map(sport => {
+                     const isSelected = (academySettings.academySports || []).includes(sport);
+                     return (
+                       <button key={sport} onClick={() => {
+                         const current = academySettings.academySports || [];
+                         const updated = isSelected ? current.filter(s => s !== sport) : [...current, sport];
+                         setAcademySettings({...academySettings, academySports: updated.length > 0 ? updated : [sport]});
+                       }} className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest border transition-all ${isSelected ? 'bg-blue-600 border-blue-400 text-white' : 'bg-slate-950 border-white/10 text-slate-500'}`}>
+                         {sport}
+                       </button>
+                     );
+                   })}
+                 </div>
+               </div>
+
+               <div className="space-y-2">
                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('theme')}</label>
                  <div className="grid grid-cols-2 gap-2">
                    {Object.values(THEMES).map(theme => (
@@ -1238,6 +1404,60 @@ export default function App() {
                <button onClick={saveAcademySettings} className="w-full py-4 bg-red-600 rounded-[2rem] font-black uppercase text-xs tracking-widest shadow-xl shadow-red-500/20">{t('saveSettings')}</button>
             </div>
             )}
+
+            {/* Member Management (Manager/Admin) */}
+            <div className={`${currentTheme.card} p-6 rounded-[2.5rem] border ${currentTheme.border} space-y-6`}>
+               <h3 className="text-lg font-black italic uppercase tracking-tighter flex items-center gap-3"><Users size={20} className="text-blue-500" /> {t('members')}</h3>
+               
+               {/* Add new member form */}
+               <div className="space-y-3">
+                 <div className="space-y-1">
+                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Name</label>
+                   <input type="text" value={newMember.name} onChange={e => setNewMember({...newMember, name: e.target.value})} placeholder="Full Name" className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none focus:border-blue-500 transition-colors" />
+                 </div>
+                 <div className="grid grid-cols-2 gap-3">
+                   <Select label="Role" value={newMember.memberRole} options={['player', 'coach']} onChange={v => setNewMember({...newMember, memberRole: v})} />
+                   <Select label="Sport" value={newMember.sport} options={masterData.sports} onChange={v => setNewMember({...newMember, sport: v})} />
+                 </div>
+                 {newMember.memberRole === 'player' && (
+                   <Select label="Category" value={newMember.category} options={masterData.categories} onChange={v => setNewMember({...newMember, category: v})} />
+                 )}
+                 <button onClick={addMember} disabled={!newMember.name.trim()} className="w-full py-3 bg-blue-600 rounded-xl font-black uppercase text-xs tracking-widest disabled:opacity-50">{newMember.memberRole === 'player' ? t('addPlayer') : t('addCoach')}</button>
+               </div>
+
+               {/* Members list */}
+               <div className="space-y-2">
+                 {members.filter(m => m.memberRole === 'coach').length > 0 && (
+                   <div>
+                     <p className="text-[10px] font-black text-orange-400 uppercase tracking-widest mb-2">{t('coaches')}</p>
+                     {members.filter(m => m.memberRole === 'coach').map(m => (
+                       <div key={m.id} className="flex justify-between items-center p-3 bg-slate-950 rounded-xl border border-white/5 mb-2">
+                         <div>
+                           <p className="text-sm font-bold uppercase">{m.name}</p>
+                           <p className="text-[9px] text-slate-500 font-bold">{m.sport}</p>
+                         </div>
+                         {(isAdmin || isManager) && <button onClick={() => deleteMember(m.id)} className="text-slate-600 hover:text-red-500"><Trash2 size={14} /></button>}
+                       </div>
+                     ))}
+                   </div>
+                 )}
+                 {members.filter(m => m.memberRole === 'player').length > 0 && (
+                   <div>
+                     <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-2">{t('players')}</p>
+                     {members.filter(m => m.memberRole === 'player').map(m => (
+                       <div key={m.id} className="flex justify-between items-center p-3 bg-slate-950 rounded-xl border border-white/5 mb-2">
+                         <div>
+                           <p className="text-sm font-bold uppercase">{m.name}</p>
+                           <p className="text-[9px] text-slate-500 font-bold">{m.sport} • {m.category}</p>
+                         </div>
+                         {(isAdmin || isManager) && <button onClick={() => deleteMember(m.id)} className="text-slate-600 hover:text-red-500"><Trash2 size={14} /></button>}
+                       </div>
+                     ))}
+                   </div>
+                 )}
+                 {members.length === 0 && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">No members added</p>}
+               </div>
+            </div>
           </div>
         )}
 
@@ -1281,7 +1501,7 @@ export default function App() {
                                 <p className="text-xs font-bold">{b.time} • {b.sport} • {b.playerName}</p>
                                 <p className="text-[9px] text-slate-500">{b.duration}min — Fee: {b.fee}</p>
                               </div>
-                              {(isManager || b.bookedBy === user?.uid) && (
+                              {(isManager || isAdmin || b.bookedBy === user?.uid) && (
                                 <button onClick={() => cancelBooking(b.id)} className="text-red-400 hover:text-red-300"><Trash2 size={14} /></button>
                               )}
                             </div>
@@ -1346,8 +1566,8 @@ export default function App() {
                 </div>
 
                 <div className="space-y-4">
-                  {matches.length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No matches recorded</p>}
-                  {matches.map(match => (
+                  {getFilteredMatches().length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No matches recorded</p>}
+                  {getFilteredMatches().map(match => (
                     <div key={match.id} className="bg-slate-900 rounded-[2rem] border border-white/5 p-5 space-y-3">
                       <div className="flex justify-between items-start">
                         <div>
@@ -1358,7 +1578,7 @@ export default function App() {
                           <span className={`text-[10px] font-black px-3 py-1 rounded-full ${match.winner === 'Draw' ? 'bg-slate-700 text-slate-300' : 'bg-orange-500/20 text-orange-400'}`}>
                             {match.winner === 'Draw' ? 'DRAW' : `W: ${match.winner}`}
                           </span>
-                          {(isManager || match.recordedBy === user?.uid) && (
+                          {(isManager || isAdmin || match.recordedBy === user?.uid) && (
                             <button onClick={() => deleteMatch(match.id)} className="text-slate-600 hover:text-red-500"><Trash2 size={14} /></button>
                           )}
                         </div>
@@ -1383,15 +1603,29 @@ export default function App() {
               <div className="space-y-6">
                 <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black"><ChevronLeft size={16} /> Back</button>
                 <h3 className="text-2xl font-black italic uppercase">{t('recordMatch')}</h3>
-                <Select label="Sport" value={newMatch.sport} options={masterData.sports} onChange={v => setNewMatch({...newMatch, sport: v})} />
+                <Select label="Sport" value={newMatch.sport} options={getAcademySports()} onChange={v => setNewMatch({...newMatch, sport: v})} />
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player 1</label>
-                    <input type="text" value={newMatch.player1Name} onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} placeholder="Player 1 Name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                    <select value={newMatch.player1Name} onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
+                      <option value="">Select Player</option>
+                      {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
+                      <option value="__new__">+ Add New Player</option>
+                    </select>
+                    {newMatch.player1Name === '__new__' && (
+                      <input type="text" onChange={e => setNewMatch({...newMatch, player1Name: e.target.value})} placeholder="New player name" className="w-full bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none mt-2" />
+                    )}
                   </div>
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player 2</label>
-                    <input type="text" value={newMatch.player2Name} onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} placeholder="Player 2 Name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                    <select value={newMatch.player2Name} onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
+                      <option value="">Select Player</option>
+                      {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
+                      <option value="__new__">+ Add New Player</option>
+                    </select>
+                    {newMatch.player2Name === '__new__' && (
+                      <input type="text" onChange={e => setNewMatch({...newMatch, player2Name: e.target.value})} placeholder="New player name" className="w-full bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none mt-2" />
+                    )}
                   </div>
                 </div>
 
@@ -1476,9 +1710,16 @@ export default function App() {
                 <div className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Player Name</label>
-                    <input type="text" value={newSubscription.playerName} onChange={e => setNewSubscription({...newSubscription, playerName: e.target.value})} placeholder="Player name" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                    <select value={newSubscription.playerName} onChange={e => setNewSubscription({...newSubscription, playerName: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none">
+                      <option value="">Select Player</option>
+                      {getPlayerNames().map(name => <option key={name} value={name}>{name}</option>)}
+                      <option value="__new__">+ Add New Player</option>
+                    </select>
+                    {newSubscription.playerName === '__new__' && (
+                      <input type="text" onChange={e => setNewSubscription({...newSubscription, playerName: e.target.value})} placeholder="New player name" className="w-full bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none mt-2" />
+                    )}
                   </div>
-                  <Select label="Sport" value={newSubscription.sport} options={masterData.sports} onChange={v => setNewSubscription({...newSubscription, sport: v})} />
+                  <Select label="Sport" value={newSubscription.sport} options={getAcademySports()} onChange={v => setNewSubscription({...newSubscription, sport: v})} />
                   <Select label="Plan" value={newSubscription.plan} options={masterData.subscriptionPlans} onChange={v => setNewSubscription({...newSubscription, plan: v})} />
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Amount</label>
