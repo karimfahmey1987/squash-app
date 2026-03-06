@@ -5,9 +5,11 @@ import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken }
 import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'; // <-- NEW AI IMPORT
 import { 
-  Camera, Zap, ChevronRight, Play, Square, 
+  Camera, Zap, ChevronRight, Play, Square, Settings, 
   Users, User, Layout, ChevronLeft, CheckCircle2, 
-  Calendar, Trophy, BatteryMedium, PlusCircle, Trash2, ChevronDown, LogOut, Activity, Briefcase, Heart, Shield, Database
+  Calendar, Utensils, Trophy,
+  BatteryMedium, CameraIcon, PlusCircle, Trash2, Edit3, ChevronDown, Bell, BellOff, Volume2, Repeat, MapPin,
+  Shield, Briefcase, Heart, LogOut, Award, Activity, Database
 } from 'lucide-react';
 
 // --- CONFIGURATION ---
@@ -27,10 +29,10 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-const rawAppId = typeof __app_id!== 'undefined'? __app_id : 'squash-ultimate-os'; 
-const appId = rawAppId.replace(/\//g, '_');
+// Use exact App ID without string manipulation to satisfy security rules perfectly
+const appId = typeof __app_id!== 'undefined'? __app_id : 'squash-ultimate-os'; 
 
-// --- DEFAULT MASTER DATA ---
+// --- DEFAULT MASTER DATA (Fully Restored) ---
 const DEFAULT_MASTER_DATA = {
   categories:,
   rackets:,
@@ -43,6 +45,7 @@ const DEFAULT_MASTER_DATA = {
   tournamentTypes:
 };
 
+// --- APP ROLES (Fully Restored) ---
 const APP_ROLES =;
 
 export default function App() {
@@ -218,7 +221,7 @@ export default function App() {
   const addScheduleToCloud = async () => {
     if (!user) return;
     await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'schedule'), {
-      ...newSession, date: selectedDate, createdAt: Date.now()
+     ...newSession, date: selectedDate, createdAt: Date.now()
     });
     setSubView('menu');
   };
@@ -227,7 +230,7 @@ export default function App() {
       if (!newDbItem.trim()) return;
       const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
       await setDoc(userMasterRef, {
-        : arrayUnion(newDbItem.trim())
+       : arrayUnion(newDbItem.trim())
       }, { merge: true });
       setNewDbItem('');
   };
@@ -235,7 +238,7 @@ export default function App() {
   const removeMasterItem = async (item) => {
       const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
       await setDoc(userMasterRef, {
-        : arrayRemove(item)
+       : arrayRemove(item)
       }, { merge: true });
   };
 
@@ -260,7 +263,7 @@ export default function App() {
                         // Extract 3D skeletal data instantly on the edge
                         const result = landmarker.detectForVideo(videoRef.current, performance.now());
                         
-                        if (result.landmarks.length > 0) {
+                        if (result.landmarks && result.landmarks.length > 0) {
                             const body = result.landmarks;
                             // 12 = Right Shoulder, 14 = Right Elbow, 16 = Right Wrist
                             console.log("AI Edge Tracking -> Right Arm (X,Y,Z):", body[1], body[2], body[3]);
@@ -638,7 +641,9 @@ export default function App() {
                         <button onClick={() => removeMasterItem(item)} className="text-slate-600 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
                     </div>
                  ))}
-                 {masterData?.length === 0 && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">List is empty</p>}
+                 {(!masterData |
+
+| masterData.length === 0) && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">List is empty</p>}
                </div>
 
                <div className="pt-4 border-t border-white/10 space-y-3">
