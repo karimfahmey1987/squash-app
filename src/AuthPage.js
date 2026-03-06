@@ -37,6 +37,7 @@ const AUTH_DICT = {
     weakPassword: "Password must be at least 6 characters",
     invalidEmail: "Please enter a valid email",
     invalidPhone: "Please enter a valid phone number (e.g. +1234567890)",
+    invalidOtp: "Please enter a valid 6-digit code",
   },
   ar: {
     welcome: "مرحبًا بك في",
@@ -63,6 +64,7 @@ const AUTH_DICT = {
     weakPassword: "يجب أن تكون كلمة المرور 6 أحرف على الأقل",
     invalidEmail: "يرجى إدخال بريد إلكتروني صالح",
     invalidPhone: "يرجى إدخال رقم هاتف صالح (مثال: +1234567890)",
+    invalidOtp: "يرجى إدخال رمز صالح مكون من 6 أرقام",
   }
 };
 
@@ -205,7 +207,7 @@ export default function AuthPage({ lang = 'en' }) {
   const handleVerifyOtp = async () => {
     setError('');
     if (!otp || otp.length !== 6) {
-      setError('Please enter a valid 6-digit code.');
+      setError(t('invalidOtp'));
       return;
     }
 
