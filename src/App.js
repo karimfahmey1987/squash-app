@@ -3,13 +3,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence } from 'firebase/auth';
-import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, updateDoc, increment, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { 
-  Camera, Zap, ChevronRight, Play, Square, Settings, 
+  Camera, Zap, ChevronRight, Play, Square, 
   Users, User, Layout, ChevronLeft, CheckCircle2, 
-  Calendar, Utensils, Trophy,
-  BatteryMedium, CameraIcon, PlusCircle, Trash2, Edit3, ChevronDown, Bell, BellOff, Volume2, Repeat, MapPin,
-  Shield, Briefcase, Heart, LogOut, Award, Activity, Database
+  Calendar, Utensils, Trophy, BatteryMedium, CameraIcon, 
+  PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
+  Heart, LogOut, Activity, Database
 } from 'lucide-react';
 // --- CONFIGURATION ---
 const firebaseConfig = typeof __firebase_config !== 'undefined' 
@@ -57,10 +57,42 @@ export default function App() {
   const [isProfileLoaded, setIsProfileLoaded] = useState(false);
   const [profile, setProfile] = useState(null);
   const [lang, setLang] = useState('en');
+  const isRTL = lang === 'ar';
   const [activeTab, setActiveTab] = useState('hub');
   const [subView, setSubView] = useState('menu');
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
-  
+  const DICT = {
+  en: {
+    academy: "Elite Academy",
+    switchRole: "Switch",
+    readiness: "Readiness",
+    strengthPts: "Strength Pts",
+    schedule: "Schedule",
+    rankings: "Rankings",
+    hub: "Hub",
+    profile: "Profile",
+    roster: "Roster",
+    database: "Database",
+    diet: "Diet",
+    scanMeal: "Scan Your Meal",
+    takePhoto: "Take Photo"
+  },
+  ar: {
+    academy: "أكاديمية النخبة",
+    switchRole: "تبديل",
+    readiness: "الجاهزية",
+    strengthPts: "نقاط القوة",
+    schedule: "الجدول",
+    rankings: "التصنيفات",
+    hub: "المركز",
+    profile: "حسابي",
+    roster: "اللاعبين",
+    database: "البيانات",
+    diet: "التغذية",
+    scanMeal: "امسح وجبتك",
+    takePhoto: "التقط صورة"
+  }
+};
   // App States
   const [isRecording, setIsRecording] = useState(false);
   const [timer, setTimer] = useState(0);
@@ -83,7 +115,10 @@ export default function App() {
   // Admin DB Editing States
   const [editingDbCategory, setEditingDbCategory] = useState('rackets');
   const [newDbItem, setNewDbItem] = useState('');
+// Add this right under your state variables
+  const t = (key) => DICT[lang][key] |
 
+| key;
   const videoRef = useRef(null);
   // Add these two lines:
   const animationRef = useRef(null);
