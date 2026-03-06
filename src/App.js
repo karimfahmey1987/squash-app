@@ -427,21 +427,27 @@ const toggleCamera = async () => {
     <div className={`flex flex-col min-h-screen bg-[#050508] text-slate-100 font-sans ${isRTL ? 'text-right' : 'text-left'}`} dir={isRTL ? 'rtl' : 'ltr'}>
       
       {/* HEADER */}
-      <header className="p-6 bg-slate-900/40 backdrop-blur-xl border-b border-white/5 sticky top-0 z-50 flex justify-between items-center">
+
+<header className="p-6 bg-slate-900/40 backdrop-blur-xl border-b border-white/5 sticky top-0 z-50 flex justify-between items-center">
         <div className="flex items-center gap-3">
           <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-lg ${currentRole.bg}`}>
               <HeaderIcon size={20} className="text-white" />
           </div>
           <div>
-            <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{profile.academy}</h1>
+            <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{t('academy')}</h1>
             <p className="text-[9px] font-bold text-slate-400 tracking-widest uppercase mt-1">{currentRole.title}</p>
           </div>
         </div>
         <div className="flex gap-2">
-            <button onClick={resetRole} className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2"><LogOut size={12}/> Switch</button>
+            {/* Language Toggle Button */}
+            <button onClick={() => setLang(lang === 'en'? 'ar' : 'en')} className="px-3 py-2 bg-slate-800 text-white border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95">
+                {lang === 'en'? 'عربي' : 'EN'}
+            </button>
+            <button onClick={resetRole} className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+                <LogOut size={12}/> {t('switchRole')}
+            </button>
         </div>
       </header>
-
       <main className="flex-1 overflow-y-auto pb-32">
         
         {/* TAB 1: DASHBOARD */}
