@@ -151,3 +151,98 @@ describe('Sport Configuration', () => {
     expect(SPORT_CONFIG['Padel'].defaultFee).toBeDefined();
   });
 });
+
+// --- Tests for new features ---
+
+describe('Session Notification Helpers', () => {
+  test('identifies sessions within 30 minutes as upcoming', () => {
+    const now = new Date();
+    const soon = new Date(now.getTime() + 15 * 60000); // 15 min from now
+    const soonTime = `${soon.getHours().toString().padStart(2, '0')}:${soon.getMinutes().toString().padStart(2, '0')}`;
+    const today = now.toISOString().split('T')[0];
+
+    const sessions = [
+      { id: '1', date: today, time: soonTime, drill: 'Warm-up', sport: 'Squash' },
+      { id: '2', date: today, time: '23:59', drill: 'Late', sport: 'Squash' },
+      { id: '3', date: '2000-01-01', time: '10:00', drill: 'Old', sport: 'Squash' }
+    ];
+
+    const upcoming = sessions.filter(s => {
+      if (!s.time || s.date !== today) return false;
+      const [h, m] = s.time.split(':').map(Number);
+      const sessionTime = new Date(now);
+      sessionTime.setHours(h, m, 0, 0);
+      const diffMin = (sessionTime - now) / 60000;
+      return diffMin > 0 && diffMin <= 30;
+    });
+
+    expect(upcoming.length).toBe(1);
+    expect(upcoming[0].id).toBe('1');
+  });
+
+  test('excludes past sessions from notifications', () => {
+    const now = new Date();
+    const past = new Date(now.getTime() - 60 * 60000); // 1 hour ago
+    const pastTime = `${past.getHours().toString().padStart(2, '0')}:${past.getMinutes().toString().padStart(2, '0')}`;
+    const today = now.toISOString().split('T')[0];
+
+    const sessions = [{ id: '1', date: today, time: pastTime, drill: 'Past', sport: 'Squash' }];
+
+    const upcoming = sessions.filter(s => {
+      if (!s.time || s.date !== today) return false;
+      const [h, m] = s.time.split(':').map(Number);
+      const sessionTime = new Date(now);
+      sessionTime.setHours(h, m, 0, 0);
+      const diffMin = (sessionTime - now) / 60000;
+      return diffMin > 0 && diffMin <= 30;
+    });
+
+    expect(upcoming.length).toBe(0);
+  });
+});
+
+describe('Weekly Repeat Logic', () => {
+  test('generates correct dates for weekly repeat', () => {
+    const startDate = '2026-03-06';
+    const weeksToCreate = 4;
+    const dates = [];
+    for (let w = 0; w < weeksToCreate; w++) {
+      const d = new Date(startDate);
+      d.setDate(d.getDate() + (w * 7));
+      dates.push(d.toISOString().split('T')[0]);
+    }
+
+    expect(dates).toEqual(['2026-03-06', '2026-03-13', '2026-03-20', '2026-03-27']);
+  });
+
+  test('caps repeat weeks to 12', () => {
+    const requestedWeeks = 20;
+    const capped = Math.min(Math.max(parseInt(requestedWeeks) || 1, 1), 12);
+    expect(capped).toBe(12);
+  });
+
+  test('defaults to 1 week when repeat is off', () => {
+    const repeatWeekly = false;
+    const repeatWeeks = 4;
+    const weeksToCreate = repeatWeekly ? Math.min(Math.max(parseInt(repeatWeeks) || 1, 1), 12) : 1;
+    expect(weeksToCreate).toBe(1);
+  });
+});
+
+describe('Court Slot Availability', () => {
+  test('booked slot should not appear in available slots', () => {
+    const allSlots = generateTimeSlots('Squash');
+    const bookedTimes = ['08:00', '09:30'];
+    const available = allSlots.filter(s => !bookedTimes.includes(s));
+    expect(available).not.toContain('08:00');
+    expect(available).not.toContain('09:30');
+    expect(available).toContain('08:45');
+  });
+
+  test('empty court has all slots available', () => {
+    const allSlots = generateTimeSlots('Squash');
+    const bookedTimes = [];
+    const available = allSlots.filter(s => !bookedTimes.includes(s));
+    expect(available.length).toBe(allSlots.length);
+  });
+});

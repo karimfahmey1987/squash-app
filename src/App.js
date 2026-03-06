@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence, signOut } from 'firebase/auth';
-import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, updateDoc, collection, onSnapshot, query, addDoc, deleteDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { 
   Camera, Zap, ChevronRight, Play, Square, 
@@ -10,7 +10,7 @@ import {
   Calendar, Utensils, Trophy, BatteryMedium, CameraIcon, 
   PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
   LogOut, Activity, Database, DollarSign, Clock, MapPin, 
-  Target, BarChart3, Award, UserPlus
+  Target, BarChart3, Award, UserPlus, Bell, Edit2, Repeat, X
 } from 'lucide-react';
 import AuthPage from './AuthPage';
 
@@ -75,7 +75,17 @@ const DICT = {
     members: "Members",
     coaches: "Coaches",
     players: "Players",
-    addNew: "Add New"
+    addNew: "Add New",
+    upcomingSessions: "Upcoming Sessions",
+    sessionStartingSoon: "Starting soon",
+    editMember: "Edit Member",
+    updateMember: "Update",
+    deleteCourt: "Delete Court",
+    repeatWeekly: "Repeat Weekly",
+    weeks: "Weeks",
+    court: "Court",
+    noCourt: "No Court",
+    minutesBefore: "min"
   },
   ar: {
     academy: "أكاديمية النخبة",
@@ -116,7 +126,17 @@ const DICT = {
     members: "الأعضاء",
     coaches: "المدربين",
     players: "اللاعبين",
-    addNew: "إضافة جديد"
+    addNew: "إضافة جديد",
+    upcomingSessions: "الجلسات القادمة",
+    sessionStartingSoon: "تبدأ قريباً",
+    editMember: "تعديل العضو",
+    updateMember: "تحديث",
+    deleteCourt: "حذف الملعب",
+    repeatWeekly: "تكرار أسبوعي",
+    weeks: "أسابيع",
+    court: "الملعب",
+    noCourt: "بدون ملعب",
+    minutesBefore: "دقيقة"
   }
 };
 
@@ -244,7 +264,7 @@ export default function App() {
   const [onboardName, setOnboardName] = useState('');
   const [onboardRoles, setOnboardRoles] = useState(['player']);
 
-  const [newSession, setNewSession] = useState({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash', coachName: '', playerName: '' });
+  const [newSession, setNewSession] = useState({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash', coachName: '', playerName: '', court: '', repeatWeekly: false, repeatWeeks: 4 });
   
   // Admin DB Editing States
   const [editingDbCategory, setEditingDbCategory] = useState('rackets');
@@ -286,6 +306,13 @@ export default function App() {
 
   // Shared schedule (for manager/admin sessions)
   const [sharedSchedule, setSharedSchedule] = useState([]);
+
+  // Edit member state (for manager/admin)
+  const [editingMember, setEditingMember] = useState(null);
+
+  // Session notification state
+  const [sessionNotifications, setSessionNotifications] = useState([]);
+  const [dismissedNotifications, setDismissedNotifications] = useState([]);
 
   // Derived theme
   const currentTheme = THEMES[academySettings.theme] || THEMES.dark;
@@ -421,6 +448,34 @@ export default function App() {
     return () => clearInterval(int);
   }, [isRecording]);
 
+  // --- SESSION NOTIFICATION TIMER ---
+  useEffect(() => {
+    const checkNotifications = () => {
+      const now = new Date();
+      const today = now.toISOString().split('T')[0];
+      const allSessions = [
+        ...(schedule || []).filter(s => s.date === today),
+        ...(sharedSchedule || []).filter(s => s.date === today)
+      ];
+      const upcoming = allSessions.filter(s => {
+        if (!s.time) return false;
+        const [h, m] = s.time.split(':').map(Number);
+        const sessionTime = new Date(now);
+        sessionTime.setHours(h, m, 0, 0);
+        const diffMin = (sessionTime - now) / 60000;
+        return diffMin > 0 && diffMin <= 30;
+      });
+      setSessionNotifications(upcoming.filter(s => !dismissedNotifications.includes(s.id)));
+    };
+    checkNotifications();
+    const notifInterval = setInterval(checkNotifications, 60000);
+    return () => clearInterval(notifInterval);
+  }, [schedule, sharedSchedule, dismissedNotifications]);
+
+  const dismissNotification = (sessionId) => {
+    setDismissedNotifications(prev => [...prev, sessionId]);
+  };
+
   // --- ACTIONS ---
   const saveProfileSetup = async () => {
     if (!user ||!onboardName.trim() || onboardRoles.length === 0) return;
@@ -479,17 +534,46 @@ export default function App() {
 
   const addScheduleToCloud = async () => {
     if (!user) return;
-    if (isManager || isAdmin) {
-      // Manager/admin create shared sessions between coaches and players
-      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'shared_schedule'), {
-        ...newSession, date: selectedDate, createdAt: Date.now(), createdBy: user.uid
-      });
-    } else {
-      await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'schedule'), {
-        ...newSession, date: selectedDate, createdAt: Date.now()
-      });
+    const { repeatWeekly, repeatWeeks, ...sessionData } = newSession;
+    const weeksToCreate = repeatWeekly ? Math.min(Math.max(parseInt(repeatWeeks) || 1, 1), 12) : 1;
+
+    for (let w = 0; w < weeksToCreate; w++) {
+      const sessionDate = new Date(selectedDate);
+      sessionDate.setDate(sessionDate.getDate() + (w * 7));
+      const dateStr = sessionDate.toISOString().split('T')[0];
+
+      // Check court availability if a court is selected
+      if (sessionData.court && sessionData.time) {
+        const booked = getBookedSlots(sessionData.court, dateStr).map(b => b.time);
+        if (booked.includes(sessionData.time)) {
+          continue; // Skip weeks where court slot is already booked
+        }
+      }
+
+      if (isManager || isAdmin) {
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'shared_schedule'), {
+          ...sessionData, date: dateStr, createdAt: Date.now(), createdBy: user.uid
+        });
+      } else {
+        await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'schedule'), {
+          ...sessionData, date: dateStr, createdAt: Date.now()
+        });
+      }
+
+      // Also book the court slot if a court is selected
+      if (sessionData.court && sessionData.time) {
+        const sport = sessionData.sport || 'Squash';
+        const fee = courtFees[sport] || SPORT_CONFIG[sport]?.defaultFee || 100;
+        const duration = SPORT_CONFIG[sport]?.sessionMinutes || 45;
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'court_bookings'), {
+          court: sessionData.court, date: dateStr, time: sessionData.time, duration, sport, fee,
+          bookedBy: user.uid, playerName: profile?.name || 'Unknown',
+          createdAt: Date.now()
+        });
+      }
     }
-    setNewSession({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash', coachName: '', playerName: '' });
+
+    setNewSession({ drill: '', time: "18:00", duration: "60", isGroup: false, sport: 'Squash', coachName: '', playerName: '', court: '', repeatWeekly: false, repeatWeeks: 4 });
     setSubView('menu');
   };
 
@@ -516,11 +600,42 @@ export default function App() {
   const deleteMember = async (memberId) => {
     try {
       await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId));
-      // Also remove from leaderboard if exists
       try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberId)); } catch (e) { console.warn("Leaderboard entry not found for member:", memberId); }
     } catch (err) {
       console.error("Delete member error:", err);
     }
+  };
+
+  const updateMember = async () => {
+    if (!user || !editingMember || !editingMember.name.trim()) return;
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', editingMember.id), {
+        name: editingMember.name,
+        memberRole: editingMember.memberRole,
+        sport: editingMember.sport,
+        category: editingMember.category
+      });
+      if (editingMember.memberRole === 'player') {
+        try {
+          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', editingMember.id), {
+            name: editingMember.name,
+            rank: editingMember.category || 'Senior',
+            sport: editingMember.sport || 'Squash'
+          });
+        } catch (e) { console.warn("Leaderboard entry not found for member:", editingMember.id); }
+      }
+      setEditingMember(null);
+    } catch (err) {
+      console.error("Update member error:", err);
+    }
+  };
+
+  const deleteCourt = async (courtName) => {
+    if (!user) return;
+    const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
+    await setDoc(userMasterRef, {
+      courts: arrayRemove(courtName)
+    }, { merge: true });
   };
 
   const deleteSharedSession = async (sessionId) => {
@@ -733,6 +848,12 @@ export default function App() {
     return members.filter(m => m.memberRole === 'coach').map(m => m.name).filter(Boolean);
   };
 
+  // Helper: get available court slots for schedule form
+  const getScheduleCourtSlots = () => {
+    if (!newSession.court || !newSession.sport) return [];
+    return getAvailableSlots(newSession.court, selectedDate, newSession.sport);
+  };
+
   // Helper: get academy sports (for filtering)
   const getAcademySports = () => {
     return academySettings.academySports && academySettings.academySports.length > 0
@@ -747,20 +868,20 @@ export default function App() {
   };
 
   const NavBtn = ({ icon: Icon, tab, label }) => (
-    <button onClick={() => { setActiveTab(tab); setSubView('menu'); }} className={`flex flex-col items-center gap-1 transition-all ${activeTab === tab? 'text-blue-500 scale-110 font-black' : 'text-slate-500'}`}>
-      <Icon size={22} />
-      <span className="text-[8px] uppercase tracking-widest">{label}</span>
+    <button onClick={() => { setActiveTab(tab); setSubView('menu'); }} className={`flex flex-col items-center gap-1.5 transition-all duration-200 ${activeTab === tab ? 'text-blue-400 scale-105' : 'text-slate-500 hover:text-slate-400'}`}>
+      <Icon size={20} strokeWidth={activeTab === tab ? 2.5 : 1.5} />
+      <span className="text-[7px] uppercase tracking-wider font-semibold">{label}</span>
     </button>
   );
 
   const Select = ({ label, value, options, onChange }) => (
-    <div className="space-y-1">
-      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{label}</label>
+    <div className="space-y-1.5">
+      <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{label}</label>
       <div className="relative">
-        <select value={value} onChange={e => onChange(e.target.value)} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none appearance-none focus:border-blue-500 transition-all">
+        <select value={value} onChange={e => onChange(e.target.value)} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none appearance-none focus:border-blue-500/50 focus:bg-slate-800 transition-all">
           {options?.map(opt => <option key={opt} value={opt}>{opt}</option>)}
         </select>
-        <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+        <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
       </div>
     </div>
   );
@@ -844,40 +965,40 @@ export default function App() {
   return (
     <div className={`flex flex-col min-h-screen ${currentTheme.text} font-sans ${isRTL? 'text-right' : 'text-left'}`} dir={isRTL? 'rtl' : 'ltr'} style={{ backgroundColor: currentTheme.bg }}>
       
-      <header className={`p-6 ${currentTheme.card}/40 backdrop-blur-xl border-b ${currentTheme.border} sticky top-0 z-50 flex justify-between items-center`}>
+      <header className={`px-5 py-4 backdrop-blur-2xl border-b border-white/[0.06] sticky top-0 z-50 flex justify-between items-center`} style={{ backgroundColor: currentTheme.bg + 'ee' }}>
         <div className="flex items-center gap-3">
           {academySettings.logoUrl ? (
-            <img src={academySettings.logoUrl} alt="Logo" className="w-10 h-10 rounded-xl object-cover shadow-lg" />
+            <img src={academySettings.logoUrl} alt="Logo" className="w-9 h-9 rounded-xl object-cover" />
           ) : (
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-lg ${currentRole.bg}`}>
-                <HeaderIcon size={20} className="text-white" />
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${currentRole.bg}`}>
+                <HeaderIcon size={18} className="text-white" />
             </div>
           )}
           <div>
-            <h1 className="text-lg font-black italic tracking-tighter uppercase leading-none">{academySettings.academyName || t('academy')}</h1>
-            <p className="text-[9px] font-bold text-slate-400 tracking-widest uppercase mt-1">{currentRole.title}{userRoles.length > 1 ? ` +${userRoles.length - 1}` : ''}</p>
+            <h1 className="text-base font-bold tracking-tight leading-none">{academySettings.academyName || t('academy')}</h1>
+            <p className="text-[9px] font-medium text-slate-500 tracking-wide mt-0.5">{currentRole.title}{userRoles.length > 1 ? ` +${userRoles.length - 1}` : ''}</p>
           </div>
         </div>
-        <div className="flex gap-2">
-            <button onClick={() => setLang(lang === 'en'? 'ar' : 'en')} className="px-3 py-2 bg-slate-800 text-white border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95">
+        <div className="flex gap-1.5">
+            <button onClick={() => setLang(lang === 'en'? 'ar' : 'en')} className="px-2.5 py-1.5 bg-white/[0.06] text-slate-300 border border-white/[0.06] rounded-lg text-[10px] font-semibold transition-colors hover:bg-white/10">
                 {lang === 'en'? 'عربي' : 'EN'}
             </button>
             {userRoles.length > 1 && (
               <select 
                 value={effectiveRole} 
                 onChange={e => setActiveRole(e.target.value)} 
-                className="px-2 py-2 bg-slate-800 text-white border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest outline-none"
+                className="px-2 py-1.5 bg-white/[0.06] text-slate-300 border border-white/[0.06] rounded-lg text-[10px] font-semibold outline-none"
               >
                 {userRoles.map(r => <option key={r} value={r}>{APP_ROLES.find(ar => ar.id === r)?.title || r}</option>)}
               </select>
             )}
             {userRoles.length <= 1 && (
-              <button onClick={resetRole} className="px-3 py-2 bg-orange-500/10 text-orange-500 border border-orange-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+              <button onClick={resetRole} className="px-2.5 py-1.5 bg-orange-500/10 text-orange-400 border border-orange-500/20 rounded-lg text-[10px] font-semibold flex items-center gap-1.5">
                   {t('switchRole')}
               </button>
             )}
-            <button onClick={handleSignOut} className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                <LogOut size={12}/>
+            <button onClick={handleSignOut} className="px-2.5 py-1.5 bg-red-500/10 text-red-400 border border-red-500/20 rounded-lg text-[10px] font-semibold flex items-center gap-1.5">
+                <LogOut size={11}/>
             </button>
         </div>
       </header>
@@ -885,68 +1006,88 @@ export default function App() {
       <main className="flex-1 overflow-y-auto pb-32">
         
         {activeTab === 'hub' && (
-          <div className="p-6 space-y-6 animate-in fade-in">
+          <div className="p-5 space-y-5 animate-in fade-in">
+            {/* Session Notification Banner (shown on hub too) */}
+            {sessionNotifications.length > 0 && (
+              <div className="space-y-2">
+                {sessionNotifications.map(s => (
+                  <div key={s.id} className="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/20 flex items-center justify-center">
+                        <Bell size={14} className="text-amber-400" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-amber-300">{t('sessionStartingSoon')}</p>
+                        <p className="text-[10px] text-slate-400">{s.drill} — {s.time} • {s.sport || 'Squash'}{s.court ? ` • ${s.court}` : ''}</p>
+                      </div>
+                    </div>
+                    <button onClick={() => dismissNotification(s.id)} className="text-slate-600 hover:text-slate-400 p-1"><X size={14} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {isPlayer && (
-              <div className="p-8 bg-gradient-to-br from-blue-600 to-indigo-900 rounded-[3rem] shadow-2xl relative overflow-hidden">
-                 <div className="absolute -right-4 -bottom-4 opacity-10"><BatteryMedium size={140} /></div>
+              <div className="p-6 bg-gradient-to-br from-blue-600/90 to-indigo-800/90 rounded-2xl relative overflow-hidden">
+                 <div className="absolute -right-4 -bottom-4 opacity-5"><BatteryMedium size={120} /></div>
                  <div className="flex justify-between items-start">
-                    <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">{t('readiness')}</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">91%</h2></div>
-                    <div className="text-end"><p className="text-[10px] font-black uppercase text-white/50 mb-1">{t('strengthPts')}</p><h2 className="text-2xl font-black italic text-blue-300">{profile.sp || 0}</h2></div>
+                    <div><p className="text-[10px] font-medium text-white/50 mb-1">{t('readiness')}</p><h2 className="text-4xl font-bold mb-1">91%</h2></div>
+                    <div className="text-end"><p className="text-[10px] font-medium text-white/50 mb-1">{t('strengthPts')}</p><h2 className="text-xl font-bold text-blue-300">{profile.sp || 0}</h2></div>
                  </div>
               </div>
             )}
 
             {isCoach && (
-              <div className="p-8 bg-gradient-to-br from-orange-500 to-red-600 rounded-[3rem] shadow-2xl relative overflow-hidden">
-                 <div className="absolute -right-4 -bottom-4 opacity-10"><Activity size={140} /></div>
-                 <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">Active Athletes</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">{members.filter(m => m.memberRole === 'player').length || (leaderboard || []).length}</h2></div>
-                 <p className="text-xs font-bold text-white mt-4">{(schedule || []).filter(s => s.date === new Date().toISOString().split('T')[0]).length} sessions today.</p>
+              <div className="p-6 bg-gradient-to-br from-orange-500/90 to-red-600/90 rounded-2xl relative overflow-hidden">
+                 <div className="absolute -right-4 -bottom-4 opacity-5"><Activity size={120} /></div>
+                 <div><p className="text-[10px] font-medium text-white/50 mb-1">Active Athletes</p><h2 className="text-4xl font-bold mb-1">{members.filter(m => m.memberRole === 'player').length || (leaderboard || []).length}</h2></div>
+                 <p className="text-xs text-white/70 mt-3">{(schedule || []).filter(s => s.date === new Date().toISOString().split('T')[0]).length} sessions today</p>
               </div>
             )}
 
             {isManager && (
-              <div className="p-8 bg-gradient-to-br from-emerald-500 to-teal-700 rounded-[3rem] shadow-2xl relative overflow-hidden">
-                 <div className="absolute -right-4 -bottom-4 opacity-10"><Briefcase size={140} /></div>
-                 <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">Academy MRR</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">{subscriptions.filter(s => s.status === 'active').reduce((sum, s) => sum + (s.amount || 0), 0)}</h2></div>
-                 <div className="flex gap-4 mt-6">
-                    <div><p className="text-[10px] font-bold text-emerald-200 uppercase">Players</p><p className="text-xl font-black">{members.filter(m => m.memberRole === 'player').length || (leaderboard || []).length}</p></div>
-                    <div><p className="text-[10px] font-bold text-emerald-200 uppercase">Coaches</p><p className="text-xl font-black">{members.filter(m => m.memberRole === 'coach').length}</p></div>
+              <div className="p-6 bg-gradient-to-br from-emerald-500/90 to-teal-700/90 rounded-2xl relative overflow-hidden">
+                 <div className="absolute -right-4 -bottom-4 opacity-5"><Briefcase size={120} /></div>
+                 <div><p className="text-[10px] font-medium text-white/50 mb-1">Academy MRR</p><h2 className="text-4xl font-bold mb-1">{subscriptions.filter(s => s.status === 'active').reduce((sum, s) => sum + (s.amount || 0), 0)}</h2></div>
+                 <div className="flex gap-6 mt-4">
+                    <div><p className="text-[10px] text-emerald-200/70">Players</p><p className="text-lg font-bold">{members.filter(m => m.memberRole === 'player').length || (leaderboard || []).length}</p></div>
+                    <div><p className="text-[10px] text-emerald-200/70">Coaches</p><p className="text-lg font-bold">{members.filter(m => m.memberRole === 'coach').length}</p></div>
                  </div>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-4">
-              <button onClick={() => { setActiveTab('schedule'); }} className="p-6 bg-slate-900 border border-white/5 rounded-[2.5rem] flex flex-col items-center gap-3 active:scale-95 transition-all">
-                <Calendar className="text-slate-400" /><span className="text-[10px] font-black uppercase tracking-widest">{t('schedule')}</span>
+            <div className="grid grid-cols-2 gap-3">
+              <button onClick={() => { setActiveTab('schedule'); }} className="p-5 bg-white/[0.03] border border-white/[0.06] rounded-2xl flex flex-col items-center gap-2.5 active:scale-[0.98] transition-all hover:bg-white/[0.05]">
+                <Calendar size={20} className="text-slate-400" /><span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{t('schedule')}</span>
               </button>
-              <button onClick={() => { setActiveTab('stats'); }} className="p-6 bg-slate-900 border border-white/5 rounded-[2.5rem] flex flex-col items-center gap-3 active:scale-95 transition-all">
-                <Trophy className="text-yellow-500" /><span className="text-[10px] font-black uppercase tracking-widest">{t('rankings')}</span>
+              <button onClick={() => { setActiveTab('stats'); }} className="p-5 bg-white/[0.03] border border-white/[0.06] rounded-2xl flex flex-col items-center gap-2.5 active:scale-[0.98] transition-all hover:bg-white/[0.05]">
+                <Trophy size={20} className="text-yellow-500" /><span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{t('rankings')}</span>
               </button>
             </div>
           </div>
         )}
 
         {activeTab === 'profile' && (
-          <div className="p-6 space-y-6">
+          <div className="p-5 space-y-5">
             {subView === 'menu' && (
               <div className="space-y-4 animate-in fade-in">
-                 <div className="flex items-center gap-4 mb-8">
-                    <div className={`w-20 h-20 rounded-[2.5rem] flex items-center justify-center text-3xl font-black italic shadow-2xl ${currentRole.bg}`}>{profile.name}</div>
+                 <div className="flex items-center gap-4 mb-6">
+                    <div className={`w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold ${currentRole.bg}`}>{profile.name?.charAt(0) || '?'}</div>
                     <div>
-                      <h2 className="text-2xl font-black italic uppercase leading-none">{profile.name}</h2>
-                      <p className="text-[10px] font-bold text-slate-500 uppercase mt-2 tracking-widest">{profile.academy} • {profile.role}</p>
+                      <h2 className="text-xl font-bold leading-none">{profile.name}</h2>
+                      <p className="text-[10px] text-slate-500 mt-1.5">{profile.academy} • {profile.role}</p>
                     </div>
                  </div>
 
                  {isPlayer && (
                    <>
-                     <button onClick={() => setSubView('bio')} className="w-full p-6 bg-slate-900 rounded-[2rem] flex justify-between items-center border border-white/5">
-                       <div className="flex items-center gap-4"><User className="text-blue-500" /><span className="text-sm font-black uppercase">Biometrics</span></div>
-                       <ChevronRight size={18} className="text-slate-700" />
+                     <button onClick={() => setSubView('bio')} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><User size={18} className="text-blue-400" /><span className="text-sm font-semibold">Biometrics</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
                      </button>
-                     <button onClick={() => setSubView('gear')} className="w-full p-6 bg-slate-900 rounded-[2rem] flex justify-between items-center border border-white/5">
-                       <div className="flex items-center gap-4"><Zap className="text-teal-500" /><span className="text-sm font-black uppercase">Equipment</span></div>
-                       <ChevronRight size={18} className="text-slate-700" />
+                     <button onClick={() => setSubView('gear')} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><Zap size={18} className="text-teal-400" /><span className="text-sm font-semibold">Equipment</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
                      </button>
                    </>
                  )}
@@ -1018,67 +1159,87 @@ export default function App() {
         )}
 
         {activeTab === 'schedule' && (
-          <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
+          <div className="p-5 space-y-5 animate-in slide-in-from-right-4">
             {subView === 'menu' && (
               <>
+                {/* Session Notification Banner */}
+                {sessionNotifications.length > 0 && (
+                  <div className="space-y-2">
+                    {sessionNotifications.map(s => (
+                      <div key={s.id} className="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-xl bg-amber-500/20 flex items-center justify-center">
+                            <Bell size={14} className="text-amber-400" />
+                          </div>
+                          <div>
+                            <p className="text-xs font-semibold text-amber-300">{t('sessionStartingSoon')}</p>
+                            <p className="text-[10px] text-slate-400">{s.drill} — {s.time} • {s.sport || 'Squash'}{s.court ? ` • ${s.court}` : ''}</p>
+                          </div>
+                        </div>
+                        <button onClick={() => dismissNotification(s.id)} className="text-slate-600 hover:text-slate-400 p-1"><X size={14} /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex justify-between items-center">
-                  <h2 className="text-2xl font-black italic uppercase tracking-tighter">Agenda</h2>
+                  <h2 className="text-xl font-bold tracking-tight">Agenda</h2>
                   {(isPlayer || isCoach || isManager) && (
-                    <button onClick={() => setSubView('add')} className="p-3 bg-blue-600 rounded-2xl shadow-lg"><PlusCircle size={20} /></button>
+                    <button onClick={() => setSubView('add')} className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-500 transition-colors"><PlusCircle size={18} /></button>
                   )}
                 </div>
                 
-                <div className="flex gap-3 overflow-x-auto pb-4 no-scrollbar">
+                <div className="flex gap-2 overflow-x-auto pb-3 no-scrollbar">
                   {getMonthDays().map(d => (
-                    <button key={d.full} onClick={() => setSelectedDate(d.full)} className={`flex-shrink-0 w-14 py-4 rounded-2xl flex flex-col items-center gap-1 border transition-all ${selectedDate === d.full? 'bg-blue-600 border-blue-400 shadow-lg' : 'bg-slate-900 border-white/5 text-slate-500'}`}>
-                      <span className="text-[8px] font-black uppercase">{d.dayName}</span>
-                      <span className="text-lg font-black italic">{d.dateNum}</span>
+                    <button key={d.full} onClick={() => setSelectedDate(d.full)} className={`flex-shrink-0 w-12 py-3 rounded-xl flex flex-col items-center gap-0.5 border transition-all ${selectedDate === d.full ? 'bg-blue-600 border-blue-500 text-white' : 'bg-white/[0.03] border-white/[0.06] text-slate-500 hover:bg-white/[0.06]'}`}>
+                      <span className="text-[7px] font-semibold uppercase">{d.dayName}</span>
+                      <span className="text-base font-bold">{d.dateNum}</span>
                     </button>
                   ))}
                 </div>
 
-                {/* Personal schedule items */}
-                <div className="space-y-4">
-                   {(schedule || []).filter(s => s.date === selectedDate).length === 0 && (sharedSchedule || []).filter(s => s.date === selectedDate).length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No sessions found</p>}
+                {/* Schedule items */}
+                <div className="space-y-3">
+                   {(schedule || []).filter(s => s.date === selectedDate).length === 0 && (sharedSchedule || []).filter(s => s.date === selectedDate).length === 0 && <p className="text-xs text-center text-slate-600 py-8 font-medium border border-dashed border-white/[0.08] rounded-2xl">No sessions found</p>}
                    {(schedule || []).filter(s => s.date === selectedDate).map(item => (
-                     <div key={item.id} className="p-5 bg-slate-900 rounded-[2rem] border border-white/5 flex items-center justify-between">
-                        <div className="flex gap-4 items-center">
-                          <div className="text-center w-12 border-e border-white/5 pe-4">
-                            <p className="text-xs font-black text-blue-500 italic">{item.time}</p>
+                     <div key={item.id} className="p-4 bg-white/[0.03] rounded-2xl border border-white/[0.06] flex items-center justify-between">
+                        <div className="flex gap-3.5 items-center">
+                          <div className="text-center w-11 border-e border-white/[0.06] pe-3.5">
+                            <p className="text-xs font-bold text-blue-400">{item.time}</p>
                           </div>
                           <div>
-                            <p className="text-sm font-black uppercase tracking-tight flex items-center gap-2">
+                            <p className="text-sm font-semibold flex items-center gap-2">
                               {item.drill}
-                              {item.isGroup && <span className="text-[8px] bg-blue-600/20 text-blue-400 px-2 py-0.5 rounded-full font-bold">GROUP</span>}
+                              {item.isGroup && <span className="text-[8px] bg-blue-500/15 text-blue-400 px-1.5 py-0.5 rounded-md font-medium">Group</span>}
                             </p>
-                            <p className="text-[9px] text-slate-500 uppercase font-bold">{item.duration} Mins • {item.sport || 'Squash'}</p>
+                            <p className="text-[10px] text-slate-500 mt-0.5">{item.duration} min • {item.sport || 'Squash'}{item.court ? ` • ${item.court}` : ''}</p>
                           </div>
                         </div>
                         {(isPlayer || isCoach || isManager) && (
-                            <button onClick={() => deleteScheduleItem(item.id)} className="p-2 text-slate-700 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
+                            <button onClick={() => deleteScheduleItem(item.id)} className="p-1.5 text-slate-700 hover:text-red-400 transition-colors"><Trash2 size={14} /></button>
                         )}
                      </div>
                    ))}
                    {/* Shared schedule items (from manager/admin) */}
                    {(sharedSchedule || []).filter(s => s.date === selectedDate).map(item => (
-                     <div key={item.id} className="p-5 bg-slate-900 rounded-[2rem] border border-emerald-500/20 flex items-center justify-between">
-                        <div className="flex gap-4 items-center">
-                          <div className="text-center w-12 border-e border-white/5 pe-4">
-                            <p className="text-xs font-black text-emerald-500 italic">{item.time}</p>
+                     <div key={item.id} className="p-4 bg-white/[0.03] rounded-2xl border border-emerald-500/15 flex items-center justify-between">
+                        <div className="flex gap-3.5 items-center">
+                          <div className="text-center w-11 border-e border-white/[0.06] pe-3.5">
+                            <p className="text-xs font-bold text-emerald-400">{item.time}</p>
                           </div>
                           <div>
-                            <p className="text-sm font-black uppercase tracking-tight flex items-center gap-2">
+                            <p className="text-sm font-semibold flex items-center gap-2">
                               {item.drill}
-                              {item.isGroup && <span className="text-[8px] bg-blue-600/20 text-blue-400 px-2 py-0.5 rounded-full font-bold">GROUP</span>}
-                              <span className="text-[8px] bg-emerald-600/20 text-emerald-400 px-2 py-0.5 rounded-full font-bold">SCHEDULED</span>
+                              {item.isGroup && <span className="text-[8px] bg-blue-500/15 text-blue-400 px-1.5 py-0.5 rounded-md font-medium">Group</span>}
+                              <span className="text-[8px] bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded-md font-medium">Scheduled</span>
                             </p>
-                            <p className="text-[9px] text-slate-500 uppercase font-bold">{item.duration} Mins • {item.sport || 'Squash'}</p>
-                            {item.coachName && <p className="text-[9px] text-orange-400 font-bold">Coach: {item.coachName}</p>}
-                            {item.playerName && <p className="text-[9px] text-blue-400 font-bold">Player: {item.playerName}</p>}
+                            <p className="text-[10px] text-slate-500 mt-0.5">{item.duration} min • {item.sport || 'Squash'}{item.court ? ` • ${item.court}` : ''}</p>
+                            {item.coachName && <p className="text-[10px] text-orange-400 mt-0.5">Coach: {item.coachName}</p>}
+                            {item.playerName && <p className="text-[10px] text-blue-400">Player: {item.playerName}</p>}
                           </div>
                         </div>
                         {(isManager || isAdmin) && (
-                            <button onClick={() => deleteSharedSession(item.id)} className="p-2 text-slate-700 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
+                            <button onClick={() => deleteSharedSession(item.id)} className="p-1.5 text-slate-700 hover:text-red-400 transition-colors"><Trash2 size={14} /></button>
                         )}
                      </div>
                    ))}
@@ -1087,27 +1248,63 @@ export default function App() {
             )}
 
             {subView === 'add' && (
-              <div className="space-y-6">
-                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black"><ChevronLeft size={16} /> Back</button>
-                <h3 className="text-2xl font-black italic uppercase">Add Session</h3>
+              <div className="space-y-5">
+                <button onClick={() => setSubView('menu')} className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold"><ChevronLeft size={14} /> Back</button>
+                <h3 className="text-xl font-bold">Add Session</h3>
                 <div className="space-y-4">
                    <Select label="Sport" value={newSession.sport || 'Squash'} options={masterData.sports} onChange={(v) => setNewSession({...newSession, sport: v, duration: String(SPORT_CONFIG[v]?.sessionMinutes || 60)})} />
-                   <Select label="Select Drill" value={newSession.drill} options={masterData.drills} onChange={(v) => setNewSession({...newSession, drill: v})} />
+                   <Select label="Drill" value={newSession.drill} options={masterData.drills} onChange={(v) => setNewSession({...newSession, drill: v})} />
                    {(isManager || isAdmin) && (
                      <>
                        <Select label="Coach" value={newSession.coachName} options={['', ...getCoachNames()]} onChange={(v) => setNewSession({...newSession, coachName: v})} />
                        <Select label="Player" value={newSession.playerName} options={['', ...getPlayerNames()]} onChange={(v) => setNewSession({...newSession, playerName: v})} />
                      </>
                    )}
-                   <div className="grid grid-cols-2 gap-4">
-                     <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block px-1">Time</label><input type="time" value={newSession.time} onChange={(e) => setNewSession({...newSession, time: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
-                     <div className="space-y-1"><label className="text-[10px] font-black text-slate-500 uppercase block px-1">Duration (min)</label><input type="number" value={newSession.duration} onChange={(e) => setNewSession({...newSession, duration: e.target.value})} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" /></div>
+
+                   {/* Court Selection */}
+                   <Select label={t('court')} value={newSession.court} options={['', ...(masterData.courts || [])]} onChange={(v) => setNewSession({...newSession, court: v})} />
+
+                   {/* Available time slots when court is selected */}
+                   {newSession.court && (
+                     <div className="space-y-2">
+                       <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('availableSlots')}</label>
+                       <div className="flex flex-wrap gap-1.5">
+                         {getScheduleCourtSlots().length === 0 && <p className="text-[10px] text-slate-600 font-medium px-1">{t('noSlots')}</p>}
+                         {getScheduleCourtSlots().map(slot => (
+                           <button key={slot} onClick={() => setNewSession({...newSession, time: slot})} className={`px-3 py-2 border rounded-lg text-[10px] font-semibold transition-all ${newSession.time === slot ? 'bg-blue-600 border-blue-500 text-white' : 'bg-white/[0.03] border-white/[0.06] text-slate-400 hover:bg-white/[0.06]'}`}>
+                             {slot}
+                           </button>
+                         ))}
+                       </div>
+                     </div>
+                   )}
+
+                   <div className="grid grid-cols-2 gap-3">
+                     <div className="space-y-1.5"><label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Time</label><input type="time" value={newSession.time} onChange={(e) => setNewSession({...newSession, time: e.target.value})} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none" /></div>
+                     <div className="space-y-1.5"><label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Duration (min)</label><input type="number" value={newSession.duration} onChange={(e) => setNewSession({...newSession, duration: e.target.value})} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none" /></div>
                    </div>
-                   <div className="flex items-center gap-3 p-4 bg-slate-900 rounded-2xl border border-white/5">
-                     <input type="checkbox" id="isGroup" checked={newSession.isGroup || false} onChange={e => setNewSession({...newSession, isGroup: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                     <label htmlFor="isGroup" className="text-sm font-black uppercase flex items-center gap-2"><UserPlus size={16} className="text-blue-500" /> {t('groupTraining')}</label>
+
+                   <div className="flex items-center gap-3 p-3.5 bg-white/[0.03] rounded-xl border border-white/[0.06]">
+                     <input type="checkbox" id="isGroup" checked={newSession.isGroup || false} onChange={e => setNewSession({...newSession, isGroup: e.target.checked})} className="w-4 h-4 accent-blue-600 rounded" />
+                     <label htmlFor="isGroup" className="text-sm font-medium flex items-center gap-2"><UserPlus size={14} className="text-blue-400" /> {t('groupTraining')}</label>
                    </div>
-                   <button onClick={addScheduleToCloud} className="w-full py-5 bg-blue-600 rounded-[2.5rem] font-black uppercase text-xs tracking-widest mt-4 shadow-xl shadow-blue-500/20">Save Event</button>
+
+                   {/* Repeat Weekly Option */}
+                   <div className="space-y-3 p-3.5 bg-white/[0.03] rounded-xl border border-white/[0.06]">
+                     <div className="flex items-center gap-3">
+                       <input type="checkbox" id="repeatWeekly" checked={newSession.repeatWeekly || false} onChange={e => setNewSession({...newSession, repeatWeekly: e.target.checked})} className="w-4 h-4 accent-blue-600 rounded" />
+                       <label htmlFor="repeatWeekly" className="text-sm font-medium flex items-center gap-2"><Repeat size={14} className="text-purple-400" /> {t('repeatWeekly')}</label>
+                     </div>
+                     {newSession.repeatWeekly && (
+                       <div className="space-y-1.5 pl-7">
+                         <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">{t('weeks')}</label>
+                         <input type="number" min="1" max="12" value={newSession.repeatWeeks} onChange={e => setNewSession({...newSession, repeatWeeks: e.target.value})} className="w-24 bg-slate-800/60 border border-white/[0.06] p-2.5 rounded-lg font-medium text-sm outline-none" />
+                         <p className="text-[9px] text-slate-500">Auto-skips weeks where the court slot is already booked</p>
+                       </div>
+                     )}
+                   </div>
+
+                   <button onClick={addScheduleToCloud} className="w-full py-4 bg-blue-600 rounded-xl font-semibold text-sm tracking-wide mt-2 hover:bg-blue-500 transition-colors">Save Event</button>
                 </div>
               </div>
             )}
@@ -1175,41 +1372,41 @@ export default function App() {
         )}
 
         {activeTab === 'stats' && (
-          <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
-             <div className="flex gap-2 mb-4">
-               <button onClick={() => setSubView('menu')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'menu' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('rankings')}</button>
-               <button onClick={() => setSubView('compare')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'compare' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('compare')}</button>
-               <button onClick={() => setSubView('categories')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${subView === 'categories' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-500 border border-white/5'}`}>{t('categories')}</button>
+          <div className="p-5 space-y-5 animate-in slide-in-from-right-4">
+             <div className="flex gap-2 mb-3">
+               <button onClick={() => setSubView('menu')} className={`px-3.5 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-all ${subView === 'menu' ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>{t('rankings')}</button>
+               <button onClick={() => setSubView('compare')} className={`px-3.5 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-all ${subView === 'compare' ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>{t('compare')}</button>
+               <button onClick={() => setSubView('categories')} className={`px-3.5 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-all ${subView === 'categories' ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>{t('categories')}</button>
              </div>
 
              {subView === 'menu' && (
                <>
-                 <h2 className="text-2xl font-black italic uppercase tracking-tighter mb-4">Academy Ranking</h2>
-                 <div className="bg-slate-900 rounded-[3rem] border border-white/5 overflow-hidden">
+                 <h2 className="text-xl font-bold mb-3">Academy Ranking</h2>
+                 <div className="bg-white/[0.03] rounded-2xl border border-white/[0.06] overflow-hidden">
                     {(leaderboard || []).map((p, i) => (
-                      <div key={p.id} className={`p-6 flex items-center justify-between border-b border-white/5 ${p.id === user?.uid? 'bg-blue-600/10' : ''}`}>
-                        <div className="flex items-center gap-4">
-                          <span className={`text-sm font-black italic w-6 ${i < 3? 'text-yellow-500' : 'text-slate-700'}`}>#{i+1}</span>
-                          <div className="w-10 h-10 bg-slate-800 rounded-full flex items-center justify-center font-black text-xs uppercase border border-white/10">{(p.name || '?')[0]}</div>
+                      <div key={p.id} className={`p-4 flex items-center justify-between border-b border-white/[0.04] ${p.id === user?.uid ? 'bg-blue-600/10' : ''}`}>
+                        <div className="flex items-center gap-3">
+                          <span className={`text-sm font-bold w-6 ${i < 3 ? 'text-yellow-500' : 'text-slate-700'}`}>#{i+1}</span>
+                          <div className="w-9 h-9 bg-slate-800 rounded-xl flex items-center justify-center font-semibold text-xs border border-white/[0.06]">{(p.name || '?')[0]}</div>
                           <div>
-                            <p className="text-sm font-bold uppercase">{p.name}</p>
-                            <p className="text-[8px] font-black text-blue-500 tracking-[0.2em] uppercase">{p.rank}</p>
+                            <p className="text-sm font-medium">{p.name}</p>
+                            <p className="text-[8px] font-semibold text-blue-400 tracking-wider uppercase">{p.rank}</p>
                           </div>
                         </div>
                         <div className="text-end">
-                           <p className="text-sm font-black italic text-white">{p.sp}</p>
-                           <p className="text-[8px] font-bold text-slate-600 uppercase">Points</p>
+                           <p className="text-sm font-bold text-white">{p.sp}</p>
+                           <p className="text-[8px] text-slate-600 uppercase">Points</p>
                         </div>
                       </div>
                     ))}
-                    {(!leaderboard || leaderboard.length === 0) && <p className="text-center p-6 text-xs font-bold text-slate-500 uppercase tracking-widest">No players ranked</p>}
+                    {(!leaderboard || leaderboard.length === 0) && <p className="text-center p-6 text-xs text-slate-500">No players ranked</p>}
                  </div>
                </>
              )}
 
              {subView === 'compare' && (
-               <div className="space-y-6">
-                 <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><BarChart3 size={24} className="text-purple-500" /> {t('compare')}</h2>
+               <div className="space-y-5">
+                 <h2 className="text-xl font-bold flex items-center gap-2"><BarChart3 size={20} className="text-purple-400" /> {t('compare')}</h2>
                  <div className="grid grid-cols-2 gap-4">
                    <Select label="Player 1" value={comparePlayer1} options={['', ...(leaderboard || []).map(p => p.name)]} onChange={setComparePlayer1} />
                    <Select label="Player 2" value={comparePlayer2} options={['', ...(leaderboard || []).map(p => p.name)]} onChange={setComparePlayer2} />
@@ -1310,57 +1507,57 @@ export default function App() {
         )}
 
         {activeTab === 'admin' && (isManager) && (
-          <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
-            <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><Database size={24} className="text-blue-500" /> Database Config</h2>
+          <div className="p-5 space-y-5 animate-in slide-in-from-right-4">
+            <h2 className="text-xl font-bold flex items-center gap-2"><Database size={20} className="text-blue-400" /> Database Config</h2>
             
-            <div className="bg-slate-900 p-6 rounded-[2.5rem] border border-white/5 space-y-6">
+            <div className="bg-white/[0.03] p-5 rounded-2xl border border-white/[0.06] space-y-5">
                <Select label="Select Table (Collection)" value={editingDbCategory} options={Object.keys(masterData)} onChange={setEditingDbCategory} />
                
-               <div className="space-y-2">
+               <div className="space-y-1.5">
                  {(masterData[editingDbCategory] || []).map((item, index) => (
-                    <div key={index} className="flex justify-between items-center p-4 bg-slate-950 rounded-xl border border-white/5">
-                        <span className="font-bold text-sm uppercase">{item}</span>
-                        <button onClick={() => removeMasterItem(item)} className="text-slate-600 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
+                    <div key={index} className="flex justify-between items-center p-3 bg-white/[0.02] rounded-xl border border-white/[0.04]">
+                        <span className="font-medium text-sm">{item}</span>
+                        <button onClick={() => removeMasterItem(item)} className="text-slate-600 hover:text-red-400 transition-colors p-1"><Trash2 size={14} /></button>
                     </div>
                  ))}
-                 {(!masterData[editingDbCategory] || masterData[editingDbCategory].length === 0) && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">List is empty</p>}
+                 {(!masterData[editingDbCategory] || masterData[editingDbCategory].length === 0) && <p className="text-xs text-center text-slate-600 py-4 font-medium">List is empty</p>}
                </div>
 
-               <div className="pt-4 border-t border-white/10 space-y-3">
-                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Add New Item</label>
+               <div className="pt-4 border-t border-white/[0.06] space-y-3">
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Add New Item</label>
                   <div className="flex gap-2">
-                    <input type="text" value={newDbItem} onChange={e => setNewDbItem(e.target.value)} placeholder={`E.g., New ${editingDbCategory.replace(/s$/, '')}`} className="flex-1 bg-slate-950 border border-white/10 p-4 rounded-xl font-bold outline-none focus:border-blue-500 transition-colors" />
-                    <button onClick={addMasterItem} disabled={!newDbItem.trim()} className="px-6 bg-blue-600 text-white rounded-xl font-black disabled:opacity-50"><PlusCircle size={20}/></button>
+                    <input type="text" value={newDbItem} onChange={e => setNewDbItem(e.target.value)} placeholder={`E.g., New ${editingDbCategory.replace(/s$/, '')}`} className="flex-1 bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium outline-none focus:border-blue-500/50 transition-colors" />
+                    <button onClick={addMasterItem} disabled={!newDbItem.trim()} className="px-5 bg-blue-600 text-white rounded-xl disabled:opacity-50 hover:bg-blue-500 transition-colors"><PlusCircle size={18}/></button>
                   </div>
                </div>
 
                {/* Court Fee Settings */}
-               <div className="pt-4 border-t border-white/10 space-y-3">
-                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Court Rental Fees (per session)</label>
+               <div className="pt-4 border-t border-white/[0.06] space-y-3">
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Court Rental Fees (per session)</label>
                   {(masterData.sports || []).map(sport => (
                     <div key={sport} className="flex items-center gap-3">
-                      <span className="text-sm font-bold uppercase w-20">{sport}</span>
-                      <span className="text-[9px] text-slate-500 font-bold w-16">{SPORT_CONFIG[sport]?.sessionMinutes || 45} min</span>
-                      <input type="number" value={courtFees[sport] || ''} onChange={e => setCourtFees({...courtFees, [sport]: parseInt(e.target.value) || 0})} className="flex-1 bg-slate-950 border border-white/10 p-3 rounded-xl font-bold text-sm outline-none" placeholder="Fee" />
+                      <span className="text-sm font-medium w-20">{sport}</span>
+                      <span className="text-[9px] text-slate-500 w-16">{SPORT_CONFIG[sport]?.sessionMinutes || 45} min</span>
+                      <input type="number" value={courtFees[sport] || ''} onChange={e => setCourtFees({...courtFees, [sport]: parseInt(e.target.value) || 0})} className="flex-1 bg-slate-800/60 border border-white/[0.06] p-2.5 rounded-lg font-medium text-sm outline-none" placeholder="Fee" />
                     </div>
                   ))}
-                  <button onClick={saveCourtFees} className="w-full py-3 bg-emerald-600 rounded-xl font-black uppercase text-xs tracking-widest">Save Fees</button>
+                  <button onClick={saveCourtFees} className="w-full py-3 bg-emerald-600 rounded-xl font-semibold text-xs hover:bg-emerald-500 transition-colors">Save Fees</button>
                </div>
             </div>
 
             {/* Academy Settings (Admin Only) */}
             {isAdmin && (
-            <div className={`${currentTheme.card} p-6 rounded-[2.5rem] border ${currentTheme.border} space-y-6`}>
-               <h3 className="text-lg font-black italic uppercase tracking-tighter flex items-center gap-3"><Shield size={20} className="text-red-500" /> {t('settings')}</h3>
+            <div className="bg-white/[0.03] p-5 rounded-2xl border border-white/[0.06] space-y-5">
+               <h3 className="text-base font-bold flex items-center gap-2"><Shield size={18} className="text-red-400" /> {t('settings')}</h3>
                
-               <div className="space-y-1">
-                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('academyName')}</label>
-                 <input type="text" value={academySettings.academyName} onChange={e => setAcademySettings({...academySettings, academyName: e.target.value})} placeholder="Academy Name" className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none focus:border-blue-500 transition-colors" />
+               <div className="space-y-1.5">
+                 <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('academyName')}</label>
+                 <input type="text" value={academySettings.academyName} onChange={e => setAcademySettings({...academySettings, academyName: e.target.value})} placeholder="Academy Name" className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" />
                </div>
 
-               <div className="space-y-1">
-                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Academy Logo URL</label>
-                 <input type="url" value={academySettings.logoUrl || ''} onChange={e => setAcademySettings({...academySettings, logoUrl: e.target.value})} placeholder="https://example.com/logo.png" className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none focus:border-blue-500 transition-colors" />
+               <div className="space-y-1.5">
+                 <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Academy Logo URL</label>
+                 <input type="url" value={academySettings.logoUrl || ''} onChange={e => setAcademySettings({...academySettings, logoUrl: e.target.value})} placeholder="https://example.com/logo.png" className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" />
                  {academySettings.logoUrl && (
                    <div className="mt-2 flex items-center gap-3">
                      <img src={academySettings.logoUrl} alt="Preview" className="w-12 h-12 rounded-xl object-cover border border-white/10" />
@@ -1390,36 +1587,56 @@ export default function App() {
                </div>
 
                <div className="space-y-2">
-                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('theme')}</label>
+                 <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('theme')}</label>
                  <div className="grid grid-cols-2 gap-2">
                    {Object.values(THEMES).map(theme => (
                      <button key={theme.id} onClick={() => setAcademySettings({...academySettings, theme: theme.id})} 
-                       className={`p-3 rounded-xl border text-xs font-black uppercase tracking-widest flex items-center gap-2 transition-all ${
+                       className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-all ${
                          academySettings.theme === theme.id 
                            ? '' 
-                           : 'border-white/10 bg-slate-950 text-slate-500'
+                           : 'border-white/[0.06] bg-white/[0.02] text-slate-500'
                        }`}
-                       style={academySettings.theme === theme.id ? { borderColor: theme.accent, backgroundColor: theme.accent + '33', color: theme.accent } : {}}>
-                       <div className="w-4 h-4 rounded-full" style={{ backgroundColor: theme.bg, border: '1px solid rgba(255,255,255,0.2)' }}></div>
+                       style={academySettings.theme === theme.id ? { borderColor: theme.accent, backgroundColor: theme.accent + '22', color: theme.accent } : {}}>
+                       <div className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: theme.bg, border: '1px solid rgba(255,255,255,0.15)' }}></div>
                        {theme.name}
                      </button>
                    ))}
                  </div>
                </div>
 
-               <button onClick={saveAcademySettings} className="w-full py-4 bg-red-600 rounded-[2rem] font-black uppercase text-xs tracking-widest shadow-xl shadow-red-500/20">{t('saveSettings')}</button>
+               <button onClick={saveAcademySettings} className="w-full py-3.5 bg-red-600 rounded-xl font-semibold text-xs hover:bg-red-500 transition-colors">{t('saveSettings')}</button>
             </div>
             )}
 
             {/* Member Management (Manager/Admin) */}
-            <div className={`${currentTheme.card} p-6 rounded-[2.5rem] border ${currentTheme.border} space-y-6`}>
-               <h3 className="text-lg font-black italic uppercase tracking-tighter flex items-center gap-3"><Users size={20} className="text-blue-500" /> {t('members')}</h3>
+            <div className="bg-white/[0.03] p-5 rounded-2xl border border-white/[0.06] space-y-5">
+               <h3 className="text-base font-bold flex items-center gap-2"><Users size={18} className="text-blue-400" /> {t('members')}</h3>
                
+               {/* Edit member inline form */}
+               {editingMember && (
+                 <div className="space-y-3 p-4 bg-blue-500/5 border border-blue-500/15 rounded-xl">
+                   <p className="text-[10px] font-semibold text-blue-400 uppercase tracking-wider">{t('editMember')}</p>
+                   <input type="text" value={editingMember.name} onChange={e => setEditingMember({...editingMember, name: e.target.value})} className="w-full bg-slate-800/60 border border-white/[0.06] p-3 rounded-lg font-medium text-sm outline-none" />
+                   <div className="grid grid-cols-2 gap-2">
+                     <Select label="Role" value={editingMember.memberRole} options={['player', 'coach']} onChange={v => setEditingMember({...editingMember, memberRole: v})} />
+                     <Select label="Sport" value={editingMember.sport} options={masterData.sports} onChange={v => setEditingMember({...editingMember, sport: v})} />
+                   </div>
+                   {editingMember.memberRole === 'player' && (
+                     <Select label="Category" value={editingMember.category} options={masterData.categories} onChange={v => setEditingMember({...editingMember, category: v})} />
+                   )}
+                   <div className="flex gap-2">
+                     <button onClick={updateMember} disabled={!editingMember.name.trim()} className="flex-1 py-2.5 bg-blue-600 rounded-lg font-semibold text-xs disabled:opacity-50 hover:bg-blue-500 transition-colors">{t('updateMember')}</button>
+                     <button onClick={() => setEditingMember(null)} className="px-4 py-2.5 bg-white/[0.06] rounded-lg text-xs font-semibold text-slate-400 hover:bg-white/10 transition-colors">Cancel</button>
+                   </div>
+                 </div>
+               )}
+
                {/* Add new member form */}
+               {!editingMember && (
                <div className="space-y-3">
-                 <div className="space-y-1">
-                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Name</label>
-                   <input type="text" value={newMember.name} onChange={e => setNewMember({...newMember, name: e.target.value})} placeholder="Full Name" className="w-full bg-slate-950 border border-white/10 p-4 rounded-xl font-bold text-sm outline-none focus:border-blue-500 transition-colors" />
+                 <div className="space-y-1.5">
+                   <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Name</label>
+                   <input type="text" value={newMember.name} onChange={e => setNewMember({...newMember, name: e.target.value})} placeholder="Full Name" className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" />
                  </div>
                  <div className="grid grid-cols-2 gap-3">
                    <Select label="Role" value={newMember.memberRole} options={['player', 'coach']} onChange={v => setNewMember({...newMember, memberRole: v})} />
@@ -1428,40 +1645,51 @@ export default function App() {
                  {newMember.memberRole === 'player' && (
                    <Select label="Category" value={newMember.category} options={masterData.categories} onChange={v => setNewMember({...newMember, category: v})} />
                  )}
-                 <button onClick={addMember} disabled={!newMember.name.trim()} className="w-full py-3 bg-blue-600 rounded-xl font-black uppercase text-xs tracking-widest disabled:opacity-50">{newMember.memberRole === 'player' ? t('addPlayer') : t('addCoach')}</button>
+                 <button onClick={addMember} disabled={!newMember.name.trim()} className="w-full py-3 bg-blue-600 rounded-xl font-semibold text-xs disabled:opacity-50 hover:bg-blue-500 transition-colors">{newMember.memberRole === 'player' ? t('addPlayer') : t('addCoach')}</button>
                </div>
+               )}
 
                {/* Members list */}
                <div className="space-y-2">
                  {members.filter(m => m.memberRole === 'coach').length > 0 && (
                    <div>
-                     <p className="text-[10px] font-black text-orange-400 uppercase tracking-widest mb-2">{t('coaches')}</p>
+                     <p className="text-[10px] font-semibold text-orange-400 uppercase tracking-wider mb-2">{t('coaches')}</p>
                      {members.filter(m => m.memberRole === 'coach').map(m => (
-                       <div key={m.id} className="flex justify-between items-center p-3 bg-slate-950 rounded-xl border border-white/5 mb-2">
+                       <div key={m.id} className="flex justify-between items-center p-3 bg-white/[0.02] rounded-xl border border-white/[0.04] mb-1.5">
                          <div>
-                           <p className="text-sm font-bold uppercase">{m.name}</p>
-                           <p className="text-[9px] text-slate-500 font-bold">{m.sport}</p>
+                           <p className="text-sm font-medium">{m.name}</p>
+                           <p className="text-[9px] text-slate-500">{m.sport}</p>
                          </div>
-                         {(isAdmin || isManager) && <button onClick={() => deleteMember(m.id)} className="text-slate-600 hover:text-red-500"><Trash2 size={14} /></button>}
+                         {(isAdmin || isManager) && (
+                           <div className="flex gap-1.5">
+                             <button onClick={() => setEditingMember({...m})} className="text-slate-600 hover:text-blue-400 p-1 transition-colors"><Edit2 size={13} /></button>
+                             <button onClick={() => deleteMember(m.id)} className="text-slate-600 hover:text-red-400 p-1 transition-colors"><Trash2 size={13} /></button>
+                           </div>
+                         )}
                        </div>
                      ))}
                    </div>
                  )}
                  {members.filter(m => m.memberRole === 'player').length > 0 && (
                    <div>
-                     <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-2">{t('players')}</p>
+                     <p className="text-[10px] font-semibold text-blue-400 uppercase tracking-wider mb-2">{t('players')}</p>
                      {members.filter(m => m.memberRole === 'player').map(m => (
-                       <div key={m.id} className="flex justify-between items-center p-3 bg-slate-950 rounded-xl border border-white/5 mb-2">
+                       <div key={m.id} className="flex justify-between items-center p-3 bg-white/[0.02] rounded-xl border border-white/[0.04] mb-1.5">
                          <div>
-                           <p className="text-sm font-bold uppercase">{m.name}</p>
-                           <p className="text-[9px] text-slate-500 font-bold">{m.sport} • {m.category}</p>
+                           <p className="text-sm font-medium">{m.name}</p>
+                           <p className="text-[9px] text-slate-500">{m.sport} • {m.category}</p>
                          </div>
-                         {(isAdmin || isManager) && <button onClick={() => deleteMember(m.id)} className="text-slate-600 hover:text-red-500"><Trash2 size={14} /></button>}
+                         {(isAdmin || isManager) && (
+                           <div className="flex gap-1.5">
+                             <button onClick={() => setEditingMember({...m})} className="text-slate-600 hover:text-blue-400 p-1 transition-colors"><Edit2 size={13} /></button>
+                             <button onClick={() => deleteMember(m.id)} className="text-slate-600 hover:text-red-400 p-1 transition-colors"><Trash2 size={13} /></button>
+                           </div>
+                         )}
                        </div>
                      ))}
                    </div>
                  )}
-                 {members.length === 0 && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">No members added</p>}
+                 {members.length === 0 && <p className="text-xs text-center text-slate-600 py-4 font-medium">No members added</p>}
                </div>
             </div>
           </div>
@@ -1469,46 +1697,49 @@ export default function App() {
 
         {/* TAB: COURTS BOOKING & TIMETABLE */}
         {activeTab === 'courts' && (
-          <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
+          <div className="p-5 space-y-5 animate-in slide-in-from-right-4">
             {subView === 'menu' && (
               <>
                 <div className="flex justify-between items-center">
-                  <h2 className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3"><MapPin size={24} className="text-emerald-500" /> {t('courts')}</h2>
-                  <button onClick={() => setSubView('book')} className="p-3 bg-emerald-600 rounded-2xl shadow-lg"><PlusCircle size={20} /></button>
+                  <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><MapPin size={20} className="text-emerald-400" /> {t('courts')}</h2>
+                  <button onClick={() => setSubView('book')} className="w-9 h-9 bg-emerald-600 rounded-xl flex items-center justify-center hover:bg-emerald-500 transition-colors"><PlusCircle size={18} /></button>
                 </div>
 
                 <Select label="Sport" value={selectedSport} options={masterData.sports} onChange={setSelectedSport} />
 
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">Date</label>
-                  <input type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Date</label>
+                  <input type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none" />
                 </div>
 
-                <div className="space-y-1 mb-2">
-                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">
-                    Session: {SPORT_CONFIG[selectedSport]?.sessionMinutes || 45} min • Fee: {courtFees[selectedSport] || SPORT_CONFIG[selectedSport]?.defaultFee || 100}
-                  </p>
-                </div>
+                <p className="text-[10px] text-slate-500 px-1">
+                  Session: {SPORT_CONFIG[selectedSport]?.sessionMinutes || 45} min • Fee: {courtFees[selectedSport] || SPORT_CONFIG[selectedSport]?.defaultFee || 100}
+                </p>
 
                 {/* Court Timetable */}
                 {(masterData.courts || []).map(court => {
                   const available = getAvailableSlots(court, bookingDate, selectedSport);
                   const booked = getBookedSlots(court, bookingDate);
                   return (
-                    <div key={court} className="bg-slate-900 rounded-[2rem] border border-white/5 p-5 space-y-3">
-                      <h3 className="text-sm font-black uppercase tracking-wide flex items-center gap-2"><MapPin size={14} className="text-emerald-500" /> {court}</h3>
+                    <div key={court} className="bg-white/[0.03] rounded-2xl border border-white/[0.06] p-4 space-y-3">
+                      <div className="flex justify-between items-center">
+                        <h3 className="text-sm font-semibold flex items-center gap-2"><MapPin size={13} className="text-emerald-400" /> {court}</h3>
+                        {(isManager || isAdmin) && (
+                          <button onClick={() => deleteCourt(court)} className="text-slate-600 hover:text-red-400 transition-colors p-1" title={t('deleteCourt')}><Trash2 size={13} /></button>
+                        )}
+                      </div>
                       
                       {booked.length > 0 && (
-                        <div className="space-y-2">
-                          <p className="text-[9px] uppercase font-black text-red-400 tracking-widest">Booked</p>
+                        <div className="space-y-1.5">
+                          <p className="text-[9px] font-semibold text-red-400 uppercase tracking-wider">Booked</p>
                           {booked.map(b => (
-                            <div key={b.id} className="flex justify-between items-center p-3 bg-red-500/10 rounded-xl border border-red-500/20">
+                            <div key={b.id} className="flex justify-between items-center p-2.5 bg-red-500/8 rounded-xl border border-red-500/15">
                               <div>
-                                <p className="text-xs font-bold">{b.time} • {b.sport} • {b.playerName}</p>
+                                <p className="text-xs font-medium">{b.time} • {b.sport} • {b.playerName}</p>
                                 <p className="text-[9px] text-slate-500">{b.duration}min — Fee: {b.fee}</p>
                               </div>
                               {(isManager || isAdmin || b.bookedBy === user?.uid) && (
-                                <button onClick={() => cancelBooking(b.id)} className="text-red-400 hover:text-red-300"><Trash2 size={14} /></button>
+                                <button onClick={() => cancelBooking(b.id)} className="text-red-400 hover:text-red-300 p-1"><Trash2 size={13} /></button>
                               )}
                             </div>
                           ))}
@@ -1516,15 +1747,15 @@ export default function App() {
                       )}
 
                       <div>
-                        <p className="text-[9px] uppercase font-black text-emerald-400 tracking-widest mb-2">{t('availableSlots')} ({available.length})</p>
-                        {available.length === 0 && <p className="text-[9px] text-slate-600 font-bold">{t('noSlots')}</p>}
-                        <div className="flex flex-wrap gap-2">
+                        <p className="text-[9px] font-semibold text-emerald-400 uppercase tracking-wider mb-2">{t('availableSlots')} ({available.length})</p>
+                        {available.length === 0 && <p className="text-[9px] text-slate-600">{t('noSlots')}</p>}
+                        <div className="flex flex-wrap gap-1.5">
                           {available.slice(0, 8).map(slot => (
-                            <button key={slot} onClick={() => bookCourtSlot(court, slot)} className="px-3 py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl text-[10px] font-black hover:bg-emerald-600/40 transition-all">
+                            <button key={slot} onClick={() => bookCourtSlot(court, slot)} className="px-2.5 py-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-lg text-[10px] font-semibold hover:bg-emerald-500/20 transition-all">
                               {slot}
                             </button>
                           ))}
-                          {available.length > 8 && <span className="px-3 py-2 text-[10px] text-slate-500 font-bold">+{available.length - 8} more</span>}
+                          {available.length > 8 && <span className="px-2.5 py-1.5 text-[10px] text-slate-500">+{available.length - 8} more</span>}
                         </div>
                       </div>
                     </div>
@@ -1534,24 +1765,24 @@ export default function App() {
             )}
 
             {subView === 'book' && (
-              <div className="space-y-6">
-                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black"><ChevronLeft size={16} /> Back</button>
-                <h3 className="text-2xl font-black italic uppercase">{t('bookCourt')}</h3>
+              <div className="space-y-5">
+                <button onClick={() => setSubView('menu')} className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold"><ChevronLeft size={14} /> Back</button>
+                <h3 className="text-xl font-bold">{t('bookCourt')}</h3>
                 <Select label="Sport" value={selectedSport} options={masterData.sports} onChange={setSelectedSport} />
                 <Select label="Court" value={selectedCourt || (masterData.courts?.[0] || '')} options={masterData.courts} onChange={setSelectedCourt} />
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-500 uppercase block px-1">Date</label>
-                  <input type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Date</label>
+                  <input type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none" />
                 </div>
-                <p className="text-[10px] font-black text-slate-500 uppercase px-1">
+                <p className="text-[10px] text-slate-500 px-1">
                   Session: {SPORT_CONFIG[selectedSport]?.sessionMinutes || 45} min • Fee: {courtFees[selectedSport] || SPORT_CONFIG[selectedSport]?.defaultFee || 100}
                 </p>
                 <div className="space-y-2">
-                  <p className="text-[9px] uppercase font-black text-emerald-400 tracking-widest">{t('availableSlots')}</p>
-                  <div className="flex flex-wrap gap-2">
+                  <p className="text-[9px] font-semibold text-emerald-400 uppercase tracking-wider">{t('availableSlots')}</p>
+                  <div className="flex flex-wrap gap-1.5">
                     {getAvailableSlots(selectedCourt || (masterData.courts?.[0] || ''), bookingDate, selectedSport).map(slot => (
-                      <button key={slot} onClick={() => { bookCourtSlot(selectedCourt || masterData.courts?.[0] || '', slot); setSubView('menu'); }} className="px-4 py-3 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-black hover:bg-emerald-600/40 transition-all">
-                        <Clock size={12} className="inline mr-1" /> {slot}
+                      <button key={slot} onClick={() => { bookCourtSlot(selectedCourt || masterData.courts?.[0] || '', slot); setSubView('menu'); }} className="px-3 py-2.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl text-xs font-semibold hover:bg-emerald-500/20 transition-all">
+                        <Clock size={11} className="inline mr-1" /> {slot}
                       </button>
                     ))}
                   </div>
@@ -1761,16 +1992,16 @@ export default function App() {
 
       </main>
 
-      <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[95%] max-w-md h-20 bg-slate-950/95 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] flex items-center justify-around px-2 shadow-2xl z-50">
+      <nav className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[92%] max-w-md h-16 bg-slate-950/90 backdrop-blur-2xl border border-white/[0.08] rounded-2xl flex items-center justify-around px-3 shadow-2xl z-50">
         <NavBtn icon={Layout} tab="hub" label={t('hub')} />
         <NavBtn icon={MapPin} tab="courts" label={t('courts')} />
         <NavBtn icon={Target} tab="matches" label={t('matches')} />
         <NavBtn icon={Calendar} tab="schedule" label={t('schedule')} />
         
         {(isPlayer || isCoach) ? (
-            <button onClick={() => { setActiveTab('court'); setSubView('menu'); }} className="relative -mt-16 group">
-              <div className={`w-16 h-16 rounded-[1.8rem] rotate-45 flex items-center justify-center shadow-2xl border-4 border-black transition-all ${activeTab === 'court'? 'bg-blue-600 scale-110 shadow-blue-500/40' : 'bg-slate-800'}`}>
-                <Camera size={24} className="-rotate-45 text-white" />
+            <button onClick={() => { setActiveTab('court'); setSubView('menu'); }} className="relative -mt-10 group">
+              <div className={`w-14 h-14 rounded-2xl rotate-45 flex items-center justify-center border-2 border-slate-900 transition-all ${activeTab === 'court' ? 'bg-blue-600 scale-105' : 'bg-slate-800'}`}>
+                <Camera size={20} className="-rotate-45 text-white" />
               </div>
             </button>
         ) : (
@@ -1782,7 +2013,7 @@ export default function App() {
         {isManager ? (
             <NavBtn icon={Database} tab="admin" label={t('database')} />
         ) : (
-            <NavBtn icon={isPlayer? User : Users} tab="profile" label={isPlayer? t('profile') : t('roster')} />
+            <NavBtn icon={isPlayer ? User : Users} tab="profile" label={isPlayer ? t('profile') : t('roster')} />
         )}
       </nav>
     </div>
