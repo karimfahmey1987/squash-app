@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   getAuth,
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
@@ -17,10 +16,8 @@ const AUTH_DICT = {
     eliteOS: "Elite OS",
     subtitle: "Professional Racket Sports Academy",
     login: "Log In",
-    signup: "Sign Up",
     email: "Email",
     password: "Password",
-    confirmPassword: "Confirm Password",
     phone: "Phone Number",
     sendCode: "Send Verification Code",
     verifyCode: "Verify Code",
@@ -28,13 +25,9 @@ const AUTH_DICT = {
     continueWith: "or continue with",
     google: "Continue with Google",
     facebook: "Continue with Facebook",
-    noAccount: "Don't have an account?",
-    hasAccount: "Already have an account?",
     emailTab: "Email",
     phoneTab: "Phone",
     back: "Back",
-    passwordMismatch: "Passwords do not match",
-    weakPassword: "Password must be at least 6 characters",
     invalidEmail: "Please enter a valid email",
     invalidPhone: "Please enter a valid phone number (e.g. +1234567890)",
     invalidOtp: "Please enter a valid 6-digit code",
@@ -44,10 +37,8 @@ const AUTH_DICT = {
     eliteOS: "إليت أو إس",
     subtitle: "أكاديمية رياضات المضرب الاحترافية",
     login: "تسجيل الدخول",
-    signup: "إنشاء حساب",
     email: "البريد الإلكتروني",
     password: "كلمة المرور",
-    confirmPassword: "تأكيد كلمة المرور",
     phone: "رقم الهاتف",
     sendCode: "إرسال رمز التحقق",
     verifyCode: "تحقق من الرمز",
@@ -55,13 +46,9 @@ const AUTH_DICT = {
     continueWith: "أو تابع عبر",
     google: "المتابعة عبر جوجل",
     facebook: "المتابعة عبر فيسبوك",
-    noAccount: "ليس لديك حساب؟",
-    hasAccount: "لديك حساب بالفعل؟",
     emailTab: "البريد",
     phoneTab: "الهاتف",
     back: "رجوع",
-    passwordMismatch: "كلمات المرور غير متطابقة",
-    weakPassword: "يجب أن تكون كلمة المرور 6 أحرف على الأقل",
     invalidEmail: "يرجى إدخال بريد إلكتروني صالح",
     invalidPhone: "يرجى إدخال رقم هاتف صالح (مثال: +1234567890)",
     invalidOtp: "يرجى إدخال رمز صالح مكون من 6 أرقام",
@@ -73,11 +60,9 @@ export default function AuthPage({ lang = 'en' }) {
   const isRTL = lang === 'ar';
   const t = (key) => (AUTH_DICT[lang] && AUTH_DICT[lang][key]) ? AUTH_DICT[lang][key] : key;
 
-  const [mode, setMode] = useState('login'); // 'login' | 'signup'
   const [method, setMethod] = useState('email'); // 'email' | 'phone'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [confirmationResult, setConfirmationResult] = useState(null);
@@ -126,23 +111,9 @@ export default function AuthPage({ lang = 'en' }) {
       return;
     }
 
-    if (password.length < 6) {
-      setError(t('weakPassword'));
-      return;
-    }
-
-    if (mode === 'signup' && password !== confirmPassword) {
-      setError(t('passwordMismatch'));
-      return;
-    }
-
     setLoading(true);
     try {
-      if (mode === 'signup') {
-        await createUserWithEmailAndPassword(auth, email, password);
-      } else {
-        await signInWithEmailAndPassword(auth, email, password);
-      }
+      await signInWithEmailAndPassword(auth, email, password);
     } catch (err) {
       setError(getFirebaseErrorMessage(err.code));
     } finally {
@@ -240,22 +211,6 @@ export default function AuthPage({ lang = 'en' }) {
           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-2">{t('subtitle')}</p>
         </div>
 
-        {/* Mode Toggle (Login / Signup) */}
-        <div className="flex bg-slate-900 rounded-2xl p-1 border border-white/5">
-          <button
-            onClick={() => { setMode('login'); setError(''); }}
-            className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${mode === 'login' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500'}`}
-          >
-            {t('login')}
-          </button>
-          <button
-            onClick={() => { setMode('signup'); setError(''); }}
-            className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${mode === 'signup' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500'}`}
-          >
-            {t('signup')}
-          </button>
-        </div>
-
         {/* Method Toggle (Email / Phone) */}
         <div className="flex gap-3">
           <button
@@ -301,28 +256,15 @@ export default function AuthPage({ lang = 'en' }) {
                 onChange={e => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full bg-slate-900 border border-white/10 p-4 rounded-2xl font-bold text-sm outline-none focus:border-blue-500 transition-colors"
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                autoComplete="current-password"
               />
             </div>
-            {mode === 'signup' && (
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block px-1">{t('confirmPassword')}</label>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={e => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-slate-900 border border-white/10 p-4 rounded-2xl font-bold text-sm outline-none focus:border-blue-500 transition-colors"
-                  autoComplete="new-password"
-                />
-              </div>
-            )}
             <button
               type="submit"
               disabled={loading}
               className="w-full py-5 bg-white text-black rounded-[2.5rem] font-black uppercase text-sm tracking-widest shadow-2xl disabled:opacity-50 transition-all active:scale-95"
             >
-              {loading ? '...' : (mode === 'login' ? t('login') : t('signup'))}
+              {loading ? '...' : t('login')}
             </button>
           </form>
         )}
@@ -413,17 +355,6 @@ export default function AuthPage({ lang = 'en' }) {
             {t('facebook')}
           </button>
         </div>
-
-        {/* Toggle Mode */}
-        <p className="text-center text-xs text-slate-500 font-bold">
-          {mode === 'login' ? t('noAccount') : t('hasAccount')}{' '}
-          <button
-            onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}
-            className="text-blue-500 font-black uppercase"
-          >
-            {mode === 'login' ? t('signup') : t('login')}
-          </button>
-        </p>
       </div>
 
       {/* Recaptcha container for phone auth */}
