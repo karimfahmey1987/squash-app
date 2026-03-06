@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence, signOut } from 'firebase/auth';
 import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { 
@@ -11,6 +11,7 @@ import {
   PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
   LogOut, Activity, Database
 } from 'lucide-react';
+import AuthPage from './AuthPage';
 
 // --- CONFIGURATION ---
 const firebaseConfig = typeof __firebase_config!== 'undefined' 
@@ -162,11 +163,10 @@ export default function App() {
             setUser(u);
             setAuthError(null);
           } else {
-            if (typeof __initial_auth_token!== 'undefined' && __initial_auth_token) {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
               await signInWithCustomToken(auth, __initial_auth_token);
-            } else {
-              await signInAnonymously(auth);
             }
+            // No anonymous sign-in: user must sign up or log in
           }
         });
       } catch (err) {
@@ -250,6 +250,18 @@ export default function App() {
       await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'));
       setProfile(null);
       setActiveTab('hub');
+  };
+
+  const handleSignOut = async () => {
+      try {
+        await signOut(auth);
+        setUser(null);
+        setProfile(null);
+        setIsProfileLoaded(false);
+        setActiveTab('hub');
+      } catch (err) {
+        console.error("Sign out error:", err);
+      }
   };
 
   const savePrivateData = async (col, data) => {
@@ -352,9 +364,14 @@ export default function App() {
           <div className="min-h-screen bg-[#050508] text-white p-6 flex flex-col justify-center items-center text-center">
               <Shield size={64} className="text-red-500 mb-6" />
               <h2 className="text-2xl font-black uppercase tracking-tighter mb-2">Authentication Blocked</h2>
-              <p className="text-sm text-slate-400">Firebase is rejecting the anonymous login. Enable it in your Firebase Console.</p>
+              <p className="text-sm text-slate-400">Firebase is rejecting the login. Please check your Firebase Console settings.</p>
           </div>
       );
+  }
+
+  // --- SHOW LOGIN / SIGNUP PAGE WHEN NOT AUTHENTICATED ---
+  if (!user) {
+      return <AuthPage lang={lang} />;
   }
 
   if (!isProfileLoaded ||!masterData) {
@@ -424,8 +441,11 @@ export default function App() {
             <button onClick={() => setLang(lang === 'en'? 'ar' : 'en')} className="px-3 py-2 bg-slate-800 text-white border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95">
                 {lang === 'en'? 'عربي' : 'EN'}
             </button>
-            <button onClick={resetRole} className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                <LogOut size={12}/> {t('switchRole')}
+            <button onClick={resetRole} className="px-3 py-2 bg-orange-500/10 text-orange-500 border border-orange-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+                {t('switchRole')}
+            </button>
+            <button onClick={handleSignOut} className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+                <LogOut size={12}/>
             </button>
         </div>
       </header>
