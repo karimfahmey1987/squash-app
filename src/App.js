@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, updateDoc, increment, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { 
   Camera, Zap, ChevronRight, Play, Square, Settings, 
@@ -11,7 +11,6 @@ import {
   BatteryMedium, CameraIcon, PlusCircle, Trash2, Edit3, ChevronDown, Bell, BellOff, Volume2, Repeat, MapPin,
   Shield, Briefcase, Heart, LogOut, Award, Activity, Database
 } from 'lucide-react';
-
 // --- CONFIGURATION ---
 const firebaseConfig = typeof __firebase_config !== 'undefined' 
   ? JSON.parse(__firebase_config) 
@@ -91,21 +90,34 @@ export default function App() {
   const [landmarker, setLandmarker] = useState(null);
   const isRTL = lang === 'ar';
 
-  // --- AUTH & FIREBASE INITIALIZATION ---
+// --- AUTH & FIREBASE INITIALIZATION ---
   useEffect(() => {
     const initAuth = async () => {
       try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
+        // 1. Force Firebase to remember the user across reloads
+        await setPersistence(auth, browserLocalPersistence);
+        
+        // 2. Listen for the user state BEFORE trying to sign in
+        onAuthStateChanged(auth, async (u) => {
+          if (u) {
+            setUser(u);
+            setAuthError(null);
+          } else {
+            // 3. Only create a new anonymous account if they are truly logged out
+            if (typeof __initial_auth_token!== 'undefined' && __initial_auth_token) {
+              await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+              await signInAnonymously(auth);
+            }
+          }
+        });
       } catch (err) {
         console.error("Auth failed:", err);
         setAuthError(err.message);
       }
     };
     initAuth();
+  },);
     
     const unsubscribe = onAuthStateChanged(auth, (u) => {
         setUser(u);
@@ -113,6 +125,8 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+
 
   useEffect(() => {
     if (!user) return;
@@ -504,7 +518,33 @@ const toggleCamera = async () => {
             )}
           </div>
         )}
-
+{/* TAB: AI NUTRITION SCANNER */}
+        {activeTab === 'nutrition' && isPlayer && (
+          <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
+            <h2 className="text-2xl font-black italic uppercase tracking-tighter mb-4 flex items-center gap-3">
+              <Utensils className="text-green-500" /> AI Nutrition
+            </h2>
+            <div className="bg-slate-900 p-8 rounded-[3rem] border border-white/5 shadow-2xl text-center">
+               <div className="w-24 h-24 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner">
+                  <CameraIcon size={32} className="text-slate-400" />
+               </div>
+               <h3 className="text-lg font-black uppercase mb-2">Scan Your Meal</h3>
+               <p className="text-xs text-slate-400 font-bold mb-8">Upload a photo of your meal. The AI will analyze the macros and award you Strength Points.</p>
+               
+               {/* 
+                 In the next step, we will wire this button up to compress the image 
+                 and send it to your free Vercel API backend! 
+               */}
+               <label className="w-full block py-5 bg-green-600 text-white rounded-[2.5rem] font-black uppercase text-sm tracking-widest cursor-pointer active:scale-95 transition-all shadow-xl shadow-green-500/20">
+                 Take Photo
+                 <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => {
+                    console.log("Image selected for AI processing:", e.target.files);
+                    alert("Ready for Backend Integration!");
+                 }} />
+               </label>
+            </div>
+          </div>
+        )}
         {/* TAB 3: SCHEDULE */}
         {activeTab === 'schedule' && (
           <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
@@ -570,7 +610,7 @@ const toggleCamera = async () => {
         {activeTab === 'court' && (
           <div className="p-4 h-[calc(100vh-220px)] flex flex-col">
             <div className="flex-1 relative bg-slate-900 rounded-[4rem] overflow-hidden border border-white/5 shadow-2xl">
-               <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover grayscale opacity-20" />
+			   <video ref={videoRef} autoPlay playsInline muted className={`absolute inset-0 w-full h-full object-cover transition-all ${isRecording? 'opacity-100' : 'opacity-20 grayscale'}`} />
                <div className="absolute inset-0 p-10 flex flex-col justify-between z-20 pointer-events-none">
                   <div className="flex justify-between items-start">
                     <div className="p-5 bg-black/60 backdrop-blur-md rounded-3xl border border-white/10">
@@ -660,9 +700,10 @@ const toggleCamera = async () => {
         ) : (
             <NavBtn icon={Database} tab="admin" label="Database" />
         )}
-        
+        <NavBtn icon={Utensils} tab="nutrition" label="Diet" />
         <NavBtn icon={Calendar} tab="schedule" label="Schedule" />
         <NavBtn icon={Trophy} tab="stats" label="Rankings" />
+
       </nav>
     </div>
   );
