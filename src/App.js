@@ -560,7 +560,7 @@ export default function App() {
         });
       }
 
-      // Also book the court slot if a court is selected
+      // Create a court_bookings entry to reserve the court slot and prevent double booking
       if (sessionData.court && sessionData.time) {
         const sport = sessionData.sport || 'Squash';
         const fee = courtFees[sport] || SPORT_CONFIG[sport]?.defaultFee || 100;
@@ -600,7 +600,12 @@ export default function App() {
   const deleteMember = async (memberId) => {
     try {
       await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId));
-      try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberId)); } catch (e) { console.warn("Leaderboard entry not found for member:", memberId); }
+      // Remove leaderboard entry if it exists (players only)
+      try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', memberId));
+      } catch (e) {
+        console.warn("Leaderboard entry not found for member:", memberId);
+      }
     } catch (err) {
       console.error("Delete member error:", err);
     }
@@ -615,6 +620,7 @@ export default function App() {
         sport: editingMember.sport,
         category: editingMember.category
       });
+      // Sync leaderboard entry if the member is a player
       if (editingMember.memberRole === 'player') {
         try {
           await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', editingMember.id), {
@@ -622,7 +628,9 @@ export default function App() {
             rank: editingMember.category || 'Senior',
             sport: editingMember.sport || 'Squash'
           });
-        } catch (e) { console.warn("Leaderboard entry not found for member:", editingMember.id); }
+        } catch (e) {
+          console.warn("Leaderboard entry not found for member:", editingMember.id);
+        }
       }
       setEditingMember(null);
     } catch (err) {
@@ -1299,7 +1307,7 @@ export default function App() {
                        <div className="space-y-1.5 pl-7">
                          <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">{t('weeks')}</label>
                          <input type="number" min="1" max="12" value={newSession.repeatWeeks} onChange={e => setNewSession({...newSession, repeatWeeks: e.target.value})} className="w-24 bg-slate-800/60 border border-white/[0.06] p-2.5 rounded-lg font-medium text-sm outline-none" />
-                         <p className="text-[9px] text-slate-500">Auto-skips weeks where the court slot is already booked</p>
+                         <p className="text-[9px] text-slate-500">Automatically skips weeks where the court slot is already booked</p>
                        </div>
                      )}
                    </div>
