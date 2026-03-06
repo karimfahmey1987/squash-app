@@ -15,7 +15,7 @@ const AUTH_DICT = {
   en: {
     welcome: "Welcome to",
     eliteOS: "Elite OS",
-    subtitle: "Professional Squash Academy",
+    subtitle: "Professional Racket Sports Academy",
     login: "Log In",
     signup: "Sign Up",
     email: "Email",
@@ -42,7 +42,7 @@ const AUTH_DICT = {
   ar: {
     welcome: "مرحبًا بك في",
     eliteOS: "إليت أو إس",
-    subtitle: "أكاديمية الاسكواش الاحترافية",
+    subtitle: "أكاديمية رياضات المضرب الاحترافية",
     login: "تسجيل الدخول",
     signup: "إنشاء حساب",
     email: "البريد الإلكتروني",
