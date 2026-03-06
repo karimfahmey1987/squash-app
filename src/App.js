@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
 import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
-import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'; // <-- NEW AI IMPORT
+import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { 
   Camera, Zap, ChevronRight, Play, Square, Settings, 
   Users, User, Layout, ChevronLeft, CheckCircle2, 
@@ -12,7 +12,6 @@ import {
   Shield, Briefcase, Heart, LogOut, Award, Activity, Database
 } from 'lucide-react';
 
-// --- CONFIGURATION ---
 const firebaseConfig = typeof __firebase_config!== 'undefined' 
  ? JSON.parse(__firebase_config) 
   : {
@@ -29,10 +28,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Use exact App ID without string manipulation to satisfy security rules perfectly
-const appId = typeof __app_id!== 'undefined'? __app_id : 'squash-ultimate-os'; 
+const rawAppId = typeof __app_id!== 'undefined'? __app_id : 'squash-ultimate-os'; 
+const appId = rawAppId.replace(/\//g, '_');
 
-// --- DEFAULT MASTER DATA (Fully Restored) ---
 const DEFAULT_MASTER_DATA = {
   categories:,
   rackets:,
@@ -45,7 +43,6 @@ const DEFAULT_MASTER_DATA = {
   tournamentTypes:
 };
 
-// --- APP ROLES (Fully Restored) ---
 const APP_ROLES =;
 
 export default function App() {
@@ -57,36 +54,29 @@ export default function App() {
   const = useState('menu');
   const = useState(new Date().toISOString().split('T'));
   
-  // App States
   const = useState(false);
   const = useState(0);
   const [authError, setAuthError] = useState(null);
 
-  // Dynamic Master Data State (Synced from Firebase)
   const = useState(DEFAULT_MASTER_DATA);
   
-  // Data States
   const [equipment, setEquipment] = useState({ racket: masterData.rackets, tension: 26, string: masterData.strings, shoes: masterData.shoes, ball: masterData.balls, temp: 21 });
   const = useState();
   const [leaderboard, setLeaderboard] = useState();
   
-  // Onboarding States
   const [onboardName, setOnboardName] = useState('');
   const = useState('player');
 
   const = useState({ drill: masterData.drills, time: "18:00", duration: "60" });
   
-  // Admin DB Editing States
   const = useState('rackets');
   const = useState('');
 
-  // AI & Video References
   const videoRef = useRef(null);
   const animationRef = useRef(null);
   const [landmarker, setLandmarker] = useState(null);
   const isRTL = lang === 'ar';
 
-  // --- INITIALIZE MEDIAPIPE AI MODEL ---
   useEffect(() => {
     const initializeAI = async () => {
       try {
@@ -96,7 +86,7 @@ export default function App() {
         const poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-            delegate: "GPU" // Utilizes device hardware for zero lag
+            delegate: "GPU"
           },
           runningMode: "VIDEO",
           numPoses: 1
@@ -110,7 +100,6 @@ export default function App() {
     initializeAI();
   },);
 
-  // --- AUTH & FIREBASE INITIALIZATION ---
   useEffect(() => {
     const initAuth = async () => {
       try {
@@ -174,7 +163,6 @@ export default function App() {
     return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); };
   }, [user]);
 
-  // --- TIMERS ---
   useEffect(() => {
     let int;
     if (isRecording) int = setInterval(() => setTimer(p => p + 1), 1000);
@@ -182,7 +170,6 @@ export default function App() {
     return () => clearInterval(int);
   },);
 
-  // --- ACTIONS ---
   const saveProfileSetup = async () => {
     if (!user ||!onboardName.trim()) return;
     const initialProfile = { 
@@ -242,14 +229,12 @@ export default function App() {
       }, { merge: true });
   };
 
-  // --- SMART CAMERA & AI TRACKING ---
   const toggleCamera = async () => {
     if (!isRecording) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
         videoRef.current.srcObject = stream;
         
-        // Wait for video to load metadata before AI analysis starts
         videoRef.current.onloadedmetadata = () => {
             videoRef.current.play();
             setIsRecording(true);
@@ -260,12 +245,10 @@ export default function App() {
                     if (videoRef.current && videoRef.current.currentTime!== lastVideoTime) {
                         lastVideoTime = videoRef.current.currentTime;
                         
-                        // Extract 3D skeletal data instantly on the edge
                         const result = landmarker.detectForVideo(videoRef.current, performance.now());
                         
                         if (result.landmarks && result.landmarks.length > 0) {
-                            const body = result.landmarks;
-                            // 12 = Right Shoulder, 14 = Right Elbow, 16 = Right Wrist
+                            const body = result.landmarks; 
                             console.log("AI Edge Tracking -> Right Arm (X,Y,Z):", body[1], body[2], body[3]);
                         }
                     }
@@ -276,16 +259,12 @@ export default function App() {
         };
       } catch (e) { console.error(e); }
     } else {
-      // Stop Camera
       videoRef.current.srcObject?.getTracks().forEach(t => t.stop());
       setIsRecording(false);
       
-      // Stop AI Loop
       if (animationRef.current) {
           cancelAnimationFrame(animationRef.current);
       }
-      
-      // Gamification logic has been removed here to protect the leaderboard
     }
   };
 
@@ -294,7 +273,6 @@ export default function App() {
       return { full: d.toISOString().split('T'), dayName: d.toLocaleDateString(lang, { weekday: 'short' }), dateNum: d.getDate() };
   });
 
-  // --- UI COMPONENTS ---
   const NavBtn = ({ icon: Icon, tab, label }) => (
     <button onClick={() => { setActiveTab(tab); setSubView('menu'); }} className={`flex flex-col items-center gap-1 transition-all ${activeTab === tab? 'text-blue-500 scale-110 font-black' : 'text-slate-500'}`}>
       <Icon size={22} />
@@ -328,7 +306,6 @@ export default function App() {
       return <div className="min-h-screen bg-[#050508] flex items-center justify-center"><div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div></div>;
   }
 
-  // --- ONBOARDING SCREEN (RBAC Role Selection) ---
   if (!profile) {
       return (
           <div className="min-h-screen bg-[#050508] text-white p-6 flex flex-col justify-center max-w-md mx-auto relative overflow-hidden">
@@ -378,7 +355,6 @@ export default function App() {
 | APP_ROLES[5];
   const HeaderIcon = currentRole.icon;
 
-  // --- MAIN APP (ROLE-BASED UI) ---
   return (
     <div className={`flex flex-col min-h-screen bg-[#050508] text-slate-100 font-sans ${isRTL? 'text-right' : 'text-left'}`} dir={isRTL? 'rtl' : 'ltr'}>
       
@@ -659,7 +635,7 @@ export default function App() {
 
       </main>
 
-      <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-sm h-20 bg-slate-950/95 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] flex items-center justify-around px-8 shadow-2xl z-">
+      <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-sm h-20 bg-slate-950/95 backdrop-blur-3xl border border-white/10 rounded-[2.5rem] flex items-center justify-around px-8 shadow-2xl z-50">
         <NavBtn icon={Layout} tab="hub" label="Hub" />
         <NavBtn icon={isPlayer? User : Users} tab="profile" label={isPlayer? "Profile" : "Roster"} />
         
