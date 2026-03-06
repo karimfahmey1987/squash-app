@@ -9,7 +9,7 @@ import {
   Users, User, Layout, ChevronLeft, CheckCircle2, 
   Calendar, Utensils, Trophy, BatteryMedium, CameraIcon, 
   PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
-  Heart, LogOut, Activity, Database
+  LogOut, Activity, Database
 } from 'lucide-react';
 
 // --- CONFIGURATION ---
@@ -68,27 +68,32 @@ const DICT = {
 
 // --- DEFAULT MASTER DATA ---
 const DEFAULT_MASTER_DATA = {
-  categories:,
-  rackets:,
-  strings:,
-  shoes:,
-  drills:,
-  phases:,
-  balls:,
-  styles:,
-  tournamentTypes:
+  categories: ['PSA', 'WSA', 'Junior'],
+  rackets: ['Head', 'Dunlop', 'Wilson', 'Prince'],
+  strings: ['Solinco', 'Luxilon', 'Babolat'],
+  shoes: ['ASICS', 'Adidas', 'Nike'],
+  drills: ['Warm-up', 'Drills', 'Match Play', 'Conditioning'],
+  phases: ['Pre-Season', 'In-Season', 'Off-Season'],
+  balls: ['Single Yellow', 'Double Yellow'],
+  styles: ['Attacking', 'Retrieving', 'All-round'],
+  tournamentTypes: ['Local', 'Regional', 'National']
 };
 
-const APP_ROLES =;
+const APP_ROLES = [
+  { id: 'player', title: 'Player', desc: 'Track sessions & rankings', icon: User, color: 'text-blue-500', bg: 'bg-blue-600' },
+  { id: 'coach', title: 'Coach', desc: 'Manage athletes & schedules', icon: Users, color: 'text-orange-500', bg: 'bg-orange-600' },
+  { id: 'manager', title: 'Manager', desc: 'Academy oversight & config', icon: Briefcase, color: 'text-emerald-500', bg: 'bg-emerald-600' },
+  { id: 'admin', title: 'Admin', desc: 'Full system access', icon: Shield, color: 'text-red-500', bg: 'bg-red-600' }
+];
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [isProfileLoaded, setIsProfileLoaded] = useState(false);
   const [profile, setProfile] = useState(null);
   const [lang, setLang] = useState('en');
-  const = useState('hub');
-  const = useState('menu');
-  const = useState(new Date().toISOString().split('T'));
+  const [activeTab, setActiveTab] = useState('hub');
+  const [subView, setSubView] = useState('menu');
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
   
   const isRTL = lang === 'ar';
   
@@ -96,27 +101,27 @@ export default function App() {
   const t = (key) => (DICT[lang] && DICT[lang][key])? DICT[lang][key] : key;
 
   // App States
-  const = useState(false);
-  const = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
+  const [timer, setTimer] = useState(0);
   const [authError, setAuthError] = useState(null);
 
   // Dynamic Master Data State (Synced from Firebase)
-  const = useState(DEFAULT_MASTER_DATA);
+  const [masterData, setMasterData] = useState(DEFAULT_MASTER_DATA);
   
   // Data States
-  const [equipment, setEquipment] = useState({ racket: masterData.rackets, tension: 26, string: masterData.strings, shoes: masterData.shoes, ball: masterData.balls, temp: 21 });
-  const = useState();
+  const [equipment, setEquipment] = useState({ racket: '', tension: 26, string: '', shoes: '', ball: '', temp: 21 });
+  const [schedule, setSchedule] = useState([]);
   const [leaderboard, setLeaderboard] = useState();
   
   // Onboarding States
   const [onboardName, setOnboardName] = useState('');
-  const = useState('player');
+  const [onboardRole, setOnboardRole] = useState('player');
 
-  const = useState({ drill: masterData.drills, time: "18:00", duration: "60" });
+  const [newSession, setNewSession] = useState({ drill: '', time: "18:00", duration: "60" });
   
   // Admin DB Editing States
-  const = useState('rackets');
-  const = useState('');
+  const [editingDbCategory, setEditingDbCategory] = useState('rackets');
+  const [newDbItem, setNewDbItem] = useState('');
 
   // AI & Video References
   const videoRef = useRef(null);
@@ -145,7 +150,7 @@ export default function App() {
       }
     };
     initializeAI();
-  },);
+  }, []);
 
   // --- AUTH & FIREBASE INITIALIZATION ---
   useEffect(() => {
@@ -170,7 +175,7 @@ export default function App() {
       }
     };
     initAuth();
-  },);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -180,11 +185,11 @@ export default function App() {
     const masterRef = collection(db, 'artifacts', appId, 'public', 'data', 'master_settings');
     const unsubMaster = onSnapshot(masterRef, (snapshot) => {
       let combinedData = JSON.parse(JSON.stringify(DEFAULT_MASTER_DATA)); 
-      snapshot.forEach(doc => {
-         const data = doc.data();
+      snapshot.forEach(docSnap => {
+         const data = docSnap.data();
          Object.keys(data).forEach(key => {
-             if (combinedData[key] && Array.isArray(data[key])) {
-                 combinedData[key] =,...data[key]])];
+             if (combinedData[key] !== undefined && Array.isArray(data[key])) {
+                 combinedData[key] = [...(combinedData[key] || []), ...data[key]];
              }
          });
       });
@@ -205,10 +210,10 @@ export default function App() {
     const unsubEquip = onSnapshot(equipRef, (s) => s.exists() && setEquipment(s.data()), errFn);
     
     const schedRef = collection(db, 'artifacts', appId, 'users', uid, 'schedule');
-    const unsubSched = onSnapshot(query(schedRef), (s) => setSchedule(s.docs.map(d => ({ id: d.id,...d.data() }))), errFn);
+    const unsubSched = onSnapshot(query(schedRef), (s) => setSchedule(s.docs.map(d => ({ id: d.id, ...d.data() }))), errFn);
     
     const boardRef = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
-    const unsubBoard = onSnapshot(query(boardRef), (s) => setLeaderboard(s.docs.map(d => ({ id: d.id,...d.data() })).sort((a,b) => b.sp - a.sp)), errFn);
+    const unsubBoard = onSnapshot(query(boardRef), (s) => setLeaderboard(s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.sp || 0) - (a.sp || 0))), errFn);
 
     return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); };
   }, [user]);
@@ -219,7 +224,7 @@ export default function App() {
     if (isRecording) int = setInterval(() => setTimer(p => p + 1), 1000);
     else { clearInterval(int); setTimer(0); }
     return () => clearInterval(int);
-  },);
+  }, [isRecording]);
 
   // --- ACTIONS ---
   const saveProfileSetup = async () => {
@@ -229,18 +234,14 @@ export default function App() {
         role: onboardRole, 
         academy: "Elite Academy",
         sp: onboardRole === 'player'? 1200 : 0,
-        category: masterData.categories?. |
-
-| 'PSA', 
+        category: masterData.categories?.[0] || 'PSA', 
         dob: '2000-01-01', height: 180, weight: 75, hand: 'Right', phase: 'Pre-Season'
     };
     
     await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), initialProfile);
     
     if (onboardRole === 'player') {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), { name: onboardName, sp: 1200, rank: masterData.categories?. |
-
-| 'PSA' });
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), { name: onboardName, sp: 1200, rank: masterData.categories?.[0] || 'PSA' });
     }
   };
 
@@ -269,7 +270,7 @@ export default function App() {
       if (!newDbItem.trim()) return;
       const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
       await setDoc(userMasterRef, {
-       : arrayUnion(newDbItem.trim())
+        [editingDbCategory]: arrayUnion(newDbItem.trim())
       }, { merge: true });
       setNewDbItem('');
   };
@@ -277,7 +278,7 @@ export default function App() {
   const removeMasterItem = async (item) => {
       const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
       await setDoc(userMasterRef, {
-       : arrayRemove(item)
+        [editingDbCategory]: arrayRemove(item)
       }, { merge: true });
   };
 
@@ -323,7 +324,7 @@ export default function App() {
 
   const getMonthDays = () => Array.from({length: 14}).map((_, i) => {
       const d = new Date(); d.setDate(d.getDate() + i - 3);
-      return { full: d.toISOString().split('T'), dayName: d.toLocaleDateString(lang, { weekday: 'short' }), dateNum: d.getDate() };
+      return { full: d.toISOString().split('T')[0], dayName: d.toLocaleDateString(lang, { weekday: 'short' }), dateNum: d.getDate() };
   });
 
   // --- UI COMPONENTS ---
@@ -402,12 +403,8 @@ export default function App() {
 
   const isPlayer = profile.role === 'player';
   const isCoach = profile.role === 'coach';
-  const isManager = profile.role === 'manager' |
-
-| profile.role === 'admin';
-  const currentRole = APP_ROLES.find(r => r.id === profile.role) |
-
-| APP_ROLES[5];
+  const isManager = profile.role === 'manager' || profile.role === 'admin';
+  const currentRole = APP_ROLES.find(r => r.id === profile.role) || APP_ROLES[0];
   const HeaderIcon = currentRole.icon;
 
   return (
@@ -442,9 +439,7 @@ export default function App() {
                  <div className="absolute -right-4 -bottom-4 opacity-10"><BatteryMedium size={140} /></div>
                  <div className="flex justify-between items-start">
                     <div><p className="text-[10px] font-black uppercase text-white/50 mb-1">{t('readiness')}</p><h2 className="text-5xl font-black italic mb-2 tracking-tighter">91%</h2></div>
-                    <div className="text-end"><p className="text-[10px] font-black uppercase text-white/50 mb-1">{t('strengthPts')}</p><h2 className="text-2xl font-black italic text-blue-300">{profile.sp |
-
-| 0}</h2></div>
+                    <div className="text-end"><p className="text-[10px] font-black uppercase text-white/50 mb-1">{t('strengthPts')}</p><h2 className="text-2xl font-black italic text-blue-300">{profile.sp || 0}</h2></div>
                  </div>
               </div>
             )}
@@ -544,10 +539,7 @@ export default function App() {
               <>
                 <div className="flex justify-between items-center">
                   <h2 className="text-2xl font-black italic uppercase tracking-tighter">Agenda</h2>
-                  {(isPlayer |
-
-| isCoach |
-| isManager) && (
+                  {(isPlayer || isCoach || isManager) && (
                     <button onClick={() => setSubView('add')} className="p-3 bg-blue-600 rounded-2xl shadow-lg"><PlusCircle size={20} /></button>
                   )}
                 </div>
@@ -562,8 +554,8 @@ export default function App() {
                 </div>
 
                 <div className="space-y-4">
-                   {schedule.filter(s => s.date === selectedDate).length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No sessions found</p>}
-                   {schedule.filter(s => s.date === selectedDate).map(item => (
+                   {(schedule || []).filter(s => s.date === selectedDate).length === 0 && <p className="text-xs text-center text-slate-600 py-6 uppercase font-bold tracking-widest border border-dashed border-white/10 rounded-3xl">No sessions found</p>}
+                   {(schedule || []).filter(s => s.date === selectedDate).map(item => (
                      <div key={item.id} className="p-5 bg-slate-900 rounded-[2rem] border border-white/5 flex items-center justify-between">
                         <div className="flex gap-4 items-center">
                           <div className="text-center w-12 border-e border-white/5 pe-4">
@@ -574,10 +566,7 @@ export default function App() {
                             <p className="text-[9px] text-slate-500 uppercase font-bold">{item.duration} Mins</p>
                           </div>
                         </div>
-                        {(isPlayer |
-
-| isCoach |
-| isManager) && (
+                        {(isPlayer || isCoach || isManager) && (
                             <button onClick={() => deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'schedule', item.id))} className="p-2 text-slate-700 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
                         )}
                      </div>
@@ -667,7 +656,7 @@ export default function App() {
           <div className="p-6 space-y-6 animate-in slide-in-from-right-4">
              <h2 className="text-2xl font-black italic uppercase tracking-tighter mb-4">Academy Ranking</h2>
              <div className="bg-slate-900 rounded-[3rem] border border-white/5 overflow-hidden">
-                {leaderboard.map((p, i) => (
+                {(leaderboard || []).map((p, i) => (
                   <div key={p.id} className={`p-6 flex items-center justify-between border-b border-white/5 ${p.id === user?.uid? 'bg-blue-600/10' : ''}`}>
                     <div className="flex items-center gap-4">
                       <span className={`text-sm font-black italic w-6 ${i < 3? 'text-yellow-500' : 'text-slate-700'}`}>#{i+1}</span>
@@ -683,7 +672,7 @@ export default function App() {
                     </div>
                   </div>
                 ))}
-                {leaderboard.length === 0 && <p className="text-center p-6 text-xs font-bold text-slate-500 uppercase tracking-widest">No players ranked</p>}
+                {(!leaderboard || leaderboard.length === 0) && <p className="text-center p-6 text-xs font-bold text-slate-500 uppercase tracking-widest">No players ranked</p>}
              </div>
           </div>
         )}
@@ -696,15 +685,13 @@ export default function App() {
                <Select label="Select Table (Collection)" value={editingDbCategory} options={Object.keys(masterData)} onChange={setEditingDbCategory} />
                
                <div className="space-y-2">
-                 {masterData?.map((item, index) => (
+                 {(masterData[editingDbCategory] || []).map((item, index) => (
                     <div key={index} className="flex justify-between items-center p-4 bg-slate-950 rounded-xl border border-white/5">
                         <span className="font-bold text-sm uppercase">{item}</span>
                         <button onClick={() => removeMasterItem(item)} className="text-slate-600 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
                     </div>
                  ))}
-                 {(!masterData |
-
-| masterData.length === 0) && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">List is empty</p>}
+                 {(!masterData[editingDbCategory] || masterData[editingDbCategory].length === 0) && <p className="text-xs text-center text-slate-600 py-4 uppercase font-bold tracking-widest">List is empty</p>}
                </div>
 
                <div className="pt-4 border-t border-white/10 space-y-3">
@@ -728,9 +715,7 @@ export default function App() {
             <NavBtn icon={Utensils} tab="nutrition" label={t('diet')} />
         )}
         
-        {(isPlayer |
-
-| isCoach)? (
+        {(isPlayer || isCoach) ? (
             <button onClick={() => { setActiveTab('court'); }} className="relative -mt-16 group">
               <div className={`w-16 h-16 rounded-[1.8rem] rotate-45 flex items-center justify-center shadow-2xl border-4 border-black transition-all ${activeTab === 'court'? 'bg-blue-600 scale-110 shadow-blue-500/40' : 'bg-slate-800'}`}>
                 <Camera size={24} className="-rotate-45 text-white" />
