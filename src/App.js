@@ -5,11 +5,9 @@ import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken }
 import { getFirestore, doc, setDoc, collection, onSnapshot, query, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'; // <-- NEW AI IMPORT
 import { 
-  Camera, Zap, ChevronRight, Play, Square, Settings, 
+  Camera, Zap, ChevronRight, Play, Square, 
   Users, User, Layout, ChevronLeft, CheckCircle2, 
-  Calendar, Utensils, Trophy,
-  BatteryMedium, CameraIcon, PlusCircle, Trash2, Edit3, ChevronDown, Bell, BellOff, Volume2, Repeat, MapPin,
-  Shield, Briefcase, Heart, LogOut, Award, Activity, Database
+  Calendar, Trophy, BatteryMedium, PlusCircle, Trash2, ChevronDown, LogOut, Activity, Briefcase, Heart, Shield, Database
 } from 'lucide-react';
 
 // --- CONFIGURATION ---
@@ -29,10 +27,10 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Use exact App ID without string manipulation to satisfy security rules perfectly
-const appId = typeof __app_id!== 'undefined'? __app_id : 'squash-ultimate-os'; 
+const rawAppId = typeof __app_id!== 'undefined'? __app_id : 'squash-ultimate-os'; 
+const appId = rawAppId.replace(/\//g, '_');
 
-// --- DEFAULT MASTER DATA (Fallback) ---
+// --- DEFAULT MASTER DATA ---
 const DEFAULT_MASTER_DATA = {
   categories:,
   rackets:,
@@ -191,7 +189,8 @@ export default function App() {
         sp: onboardRole === 'player'? 1200 : 0,
         category: masterData.categories?. |
 
-| 'PSA', dob: '2000-01-01', height: 180, weight: 75, hand: 'Right', phase: 'Pre-Season'
+| 'PSA', 
+        dob: '2000-01-01', height: 180, weight: 75, hand: 'Right', phase: 'Pre-Season'
     };
     
     await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), initialProfile);
@@ -219,7 +218,7 @@ export default function App() {
   const addScheduleToCloud = async () => {
     if (!user) return;
     await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'schedule'), {
-       ...newSession, date: selectedDate, createdAt: Date.now()
+      ...newSession, date: selectedDate, createdAt: Date.now()
     });
     setSubView('menu');
   };
@@ -228,7 +227,7 @@ export default function App() {
       if (!newDbItem.trim()) return;
       const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
       await setDoc(userMasterRef, {
-         : arrayUnion(newDbItem.trim())
+        : arrayUnion(newDbItem.trim())
       }, { merge: true });
       setNewDbItem('');
   };
@@ -236,7 +235,7 @@ export default function App() {
   const removeMasterItem = async (item) => {
       const userMasterRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_settings', user.uid);
       await setDoc(userMasterRef, {
-         : arrayRemove(item)
+        : arrayRemove(item)
       }, { merge: true });
   };
 
@@ -283,9 +282,7 @@ export default function App() {
           cancelAnimationFrame(animationRef.current);
       }
       
-      // Client-side gamification has been disabled to prevent leaderboard spoofing.
-      // Math logic will be migrated to the secure backend.
-      // updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), { sp: increment(50) });
+      // Gamification logic has been removed here to protect the leaderboard
     }
   };
 
