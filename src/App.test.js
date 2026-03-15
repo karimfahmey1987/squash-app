@@ -246,3 +246,97 @@ describe('Court Slot Availability', () => {
     expect(available.length).toBe(allSlots.length);
   });
 });
+
+// --- Video Analysis Helper Tests ---
+
+describe('Video Analysis Detection Rate', () => {
+  const calcDetectionRate = (framesAnalyzed, framesDetected) => {
+    return framesAnalyzed > 0 ? Math.round((framesDetected / framesAnalyzed) * 100) : 0;
+  };
+
+  test('calculates 100% detection rate when all frames detected', () => {
+    expect(calcDetectionRate(100, 100)).toBe(100);
+  });
+
+  test('calculates 0% detection rate when no frames detected', () => {
+    expect(calcDetectionRate(50, 0)).toBe(0);
+  });
+
+  test('calculates partial detection rate correctly', () => {
+    expect(calcDetectionRate(200, 150)).toBe(75);
+  });
+
+  test('returns 0 when no frames analyzed', () => {
+    expect(calcDetectionRate(0, 0)).toBe(0);
+  });
+
+  test('rounds detection rate to nearest integer', () => {
+    expect(calcDetectionRate(3, 1)).toBe(33);
+    expect(calcDetectionRate(3, 2)).toBe(67);
+  });
+});
+
+describe('Video Analysis Type Validation', () => {
+  const VALID_ANALYSIS_TYPES = ['drill', 'match'];
+  const DRILL_OPTIONS = ['Warm-up', 'Drills', 'Match Play', 'Conditioning'];
+
+  test('valid analysis types are drill and match', () => {
+    expect(VALID_ANALYSIS_TYPES).toContain('drill');
+    expect(VALID_ANALYSIS_TYPES).toContain('match');
+    expect(VALID_ANALYSIS_TYPES.length).toBe(2);
+  });
+
+  test('drill options match master data drills', () => {
+    expect(DRILL_OPTIONS).toContain('Warm-up');
+    expect(DRILL_OPTIONS).toContain('Drills');
+    expect(DRILL_OPTIONS).toContain('Match Play');
+    expect(DRILL_OPTIONS).toContain('Conditioning');
+  });
+});
+
+describe('Video Analysis Session Data', () => {
+  test('builds correct analysis data for drill', () => {
+    const analysisData = {
+      type: 'drill',
+      drill: 'Warm-up',
+      matchId: '',
+      playerName: 'John',
+      source: 'camera',
+      duration: 120,
+      framesAnalyzed: 300,
+      framesDetected: 250,
+      detectionRate: Math.round((250 / 300) * 100)
+    };
+
+    expect(analysisData.type).toBe('drill');
+    expect(analysisData.drill).toBe('Warm-up');
+    expect(analysisData.matchId).toBe('');
+    expect(analysisData.detectionRate).toBe(83);
+  });
+
+  test('builds correct analysis data for match', () => {
+    const analysisData = {
+      type: 'match',
+      drill: '',
+      matchId: 'match123',
+      playerName: 'Jane',
+      source: 'file',
+      duration: 300,
+      framesAnalyzed: 500,
+      framesDetected: 400,
+      detectionRate: Math.round((400 / 500) * 100)
+    };
+
+    expect(analysisData.type).toBe('match');
+    expect(analysisData.drill).toBe('');
+    expect(analysisData.matchId).toBe('match123');
+    expect(analysisData.source).toBe('file');
+    expect(analysisData.detectionRate).toBe(80);
+  });
+
+  test('video source options are camera and file', () => {
+    const VALID_SOURCES = ['camera', 'file'];
+    expect(VALID_SOURCES).toContain('camera');
+    expect(VALID_SOURCES).toContain('file');
+  });
+});

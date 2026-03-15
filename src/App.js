@@ -10,7 +10,8 @@ import {
   Calendar, Utensils, Trophy, BatteryMedium, CameraIcon, 
   PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
   LogOut, Activity, Database, DollarSign, Clock, MapPin, 
-  Target, BarChart3, Award, UserPlus, Bell, Edit2, Repeat, X
+  Target, BarChart3, Award, UserPlus, Bell, Edit2, Repeat, X,
+  Video, Upload, Brain
 } from 'lucide-react';
 import AuthPage from './AuthPage';
 
@@ -85,7 +86,22 @@ const DICT = {
     weeks: "Weeks",
     court: "Court",
     noCourt: "No Court",
-    minutesBefore: "min"
+    minutesBefore: "min",
+    videoAnalysis: "Video Analysis",
+    drill: "Drill",
+    match: "Match",
+    recordNew: "Record New",
+    uploadVideo: "Upload Video",
+    startAnalysis: "Start Analysis",
+    stopAnalysis: "Stop Analysis",
+    aiAnalysis: "AI Analysis",
+    poseDetected: "Pose Detected",
+    noPoseDetected: "No Pose Detected",
+    framesAnalyzed: "Frames Analyzed",
+    detectionRate: "Detection Rate",
+    analysisSaved: "Analysis Saved",
+    selectDrill: "Select Drill",
+    selectMatch: "Select Match"
   },
   ar: {
     academy: "أكاديمية النخبة",
@@ -136,7 +152,22 @@ const DICT = {
     weeks: "أسابيع",
     court: "الملعب",
     noCourt: "بدون ملعب",
-    minutesBefore: "دقيقة"
+    minutesBefore: "دقيقة",
+    videoAnalysis: "تحليل الفيديو",
+    drill: "تمرين",
+    match: "مباراة",
+    recordNew: "تسجيل جديد",
+    uploadVideo: "رفع فيديو",
+    startAnalysis: "بدء التحليل",
+    stopAnalysis: "إيقاف التحليل",
+    aiAnalysis: "تحليل الذكاء الاصطناعي",
+    poseDetected: "تم رصد الوضعية",
+    noPoseDetected: "لم يتم رصد وضعية",
+    framesAnalyzed: "الإطارات المحللة",
+    detectionRate: "نسبة الرصد",
+    analysisSaved: "تم حفظ التحليل",
+    selectDrill: "اختر التمرين",
+    selectMatch: "اختر المباراة"
   }
 };
 
@@ -314,6 +345,15 @@ export default function App() {
   const [sessionNotifications, setSessionNotifications] = useState([]);
   const [dismissedNotifications, setDismissedNotifications] = useState([]);
 
+  // Video Analysis States
+  const [videoAnalysisType, setVideoAnalysisType] = useState('drill');
+  const [videoAnalysisDrill, setVideoAnalysisDrill] = useState('');
+  const [videoAnalysisMatch, setVideoAnalysisMatch] = useState('');
+  const [videoSource, setVideoSource] = useState('camera');
+  const [poseAnalysis, setPoseAnalysis] = useState({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null });
+  const [analysisSaved, setAnalysisSaved] = useState(false);
+  const profileVideoRef = useRef(null);
+
   // Derived theme
   const currentTheme = THEMES[academySettings.theme] || THEMES.dark;
 
@@ -345,6 +385,15 @@ export default function App() {
     };
     initializeAI();
   }, []);
+
+  // --- RECORDING TIMER ---
+  useEffect(() => {
+    let interval;
+    if (isRecording) {
+      interval = setInterval(() => setTimer(prev => prev + 1), 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isRecording]);
 
   // --- AUTH & FIREBASE INITIALIZATION ---
   useEffect(() => {
@@ -837,6 +886,134 @@ export default function App() {
     }
   };
 
+  // --- PROFILE VIDEO ANALYSIS ---
+  const toggleProfileCamera = async () => {
+    const vRef = profileVideoRef.current;
+    if (!vRef) return;
+
+    if (!isRecording) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        vRef.srcObject = stream;
+        setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null });
+        setAnalysisSaved(false);
+        setTimer(0);
+
+        vRef.onloadedmetadata = () => {
+          vRef.play();
+          setIsRecording(true);
+
+          if (landmarker) {
+            let lastVideoTime = -1;
+            let analyzed = 0;
+            let detected = 0;
+            const analyzeFrame = () => {
+              if (vRef && vRef.currentTime !== lastVideoTime) {
+                lastVideoTime = vRef.currentTime;
+                const result = landmarker.detectForVideo(vRef, performance.now());
+                analyzed++;
+                if (result.landmarks && result.landmarks.length > 0) {
+                  detected++;
+                  const body = result.landmarks[0];
+                  setPoseAnalysis({ detected: true, framesAnalyzed: analyzed, framesDetected: detected, landmarks: body });
+                } else {
+                  setPoseAnalysis(prev => ({ ...prev, detected: false, framesAnalyzed: analyzed, framesDetected: detected }));
+                }
+              }
+              animationRef.current = requestAnimationFrame(analyzeFrame);
+            };
+            analyzeFrame();
+          }
+        };
+      } catch (e) { console.error("Camera access error:", e); }
+    } else {
+      vRef.srcObject?.getTracks().forEach(track => track.stop());
+      setIsRecording(false);
+      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    }
+  };
+
+  const handleVideoFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const vRef = profileVideoRef.current;
+    if (!vRef) return;
+
+    const url = URL.createObjectURL(file);
+    vRef.src = url;
+    setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null });
+    setAnalysisSaved(false);
+    setTimer(0);
+
+    vRef.onloadedmetadata = () => {
+      vRef.play();
+      setIsRecording(true);
+
+      if (landmarker) {
+        let lastVideoTime = -1;
+        let analyzed = 0;
+        let detected = 0;
+        const analyzeFrame = () => {
+          if (!vRef || vRef.paused || vRef.ended) {
+            setIsRecording(false);
+            return;
+          }
+          if (vRef.currentTime !== lastVideoTime) {
+            lastVideoTime = vRef.currentTime;
+            const result = landmarker.detectForVideo(vRef, performance.now());
+            analyzed++;
+            if (result.landmarks && result.landmarks.length > 0) {
+              detected++;
+              const body = result.landmarks[0];
+              setPoseAnalysis({ detected: true, framesAnalyzed: analyzed, framesDetected: detected, landmarks: body });
+            } else {
+              setPoseAnalysis(prev => ({ ...prev, detected: false, framesAnalyzed: analyzed, framesDetected: detected }));
+            }
+          }
+          animationRef.current = requestAnimationFrame(analyzeFrame);
+        };
+        analyzeFrame();
+      }
+    };
+  };
+
+  const saveVideoAnalysis = async () => {
+    if (!user) return;
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'video_analyses'), {
+        type: videoAnalysisType,
+        drill: videoAnalysisType === 'drill' ? videoAnalysisDrill : '',
+        matchId: videoAnalysisType === 'match' ? videoAnalysisMatch : '',
+        playerName: profile?.name || '',
+        source: videoSource,
+        duration: timer,
+        framesAnalyzed: poseAnalysis.framesAnalyzed,
+        framesDetected: poseAnalysis.framesDetected,
+        detectionRate: poseAnalysis.framesAnalyzed > 0 ? Math.round((poseAnalysis.framesDetected / poseAnalysis.framesAnalyzed) * 100) : 0,
+        createdAt: Date.now(),
+        createdBy: user.uid
+      });
+      setAnalysisSaved(true);
+    } catch (err) {
+      console.error("Save video analysis error:", err);
+    }
+  };
+
+  const stopProfileVideo = () => {
+    const vRef = profileVideoRef.current;
+    if (!vRef) return;
+    if (vRef.srcObject) {
+      vRef.srcObject.getTracks().forEach(track => track.stop());
+      vRef.srcObject = null;
+    }
+    if (vRef.src && vRef.src.startsWith('blob:')) {
+      URL.revokeObjectURL(vRef.src);
+      vRef.removeAttribute('src');
+    }
+    setIsRecording(false);
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+  };
+
   const getMonthDays = () => Array.from({length: 14}).map((_, i) => {
       const d = new Date(); d.setDate(d.getDate() + i - 3);
       return { full: d.toISOString().split('T')[0], dayName: d.toLocaleDateString(lang, { weekday: 'short' }), dateNum: d.getDate() };
@@ -1097,6 +1274,10 @@ export default function App() {
                        <div className="flex items-center gap-3"><Zap size={18} className="text-teal-400" /><span className="text-sm font-semibold">Equipment</span></div>
                        <ChevronRight size={16} className="text-slate-600" />
                      </button>
+                     <button onClick={() => { setSubView('video'); setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null }); setAnalysisSaved(false); setTimer(0); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><Video size={18} className="text-purple-400" /><span className="text-sm font-semibold">{t('videoAnalysis')}</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
                    </>
                  )}
               </div>
@@ -1161,6 +1342,149 @@ export default function App() {
                   </div>
                   <button onClick={() => savePrivateData('equipment', equipment)} className="w-full py-5 bg-teal-600 rounded-[2.5rem] font-black uppercase text-xs tracking-widest mt-4 shadow-xl shadow-teal-500/20">Save to Cloud</button>
                 </div>
+              </div>
+            )}
+
+            {subView === 'video' && isPlayer && (
+              <div className="space-y-4 animate-in slide-in-from-bottom-4">
+                <button onClick={() => { stopProfileVideo(); setSubView('menu'); }} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-2"><ChevronLeft size={16} /> Back</button>
+
+                <h3 className="text-lg font-black italic uppercase tracking-tight flex items-center gap-2">
+                  <Brain size={20} className="text-purple-400" /> {t('videoAnalysis')}
+                </h3>
+
+                {/* Type Selector: Drill or Match */}
+                <div className="flex gap-2">
+                  <button onClick={() => setVideoAnalysisType('drill')} className={`flex-1 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${videoAnalysisType === 'drill' ? 'bg-purple-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>
+                    {t('drill')}
+                  </button>
+                  <button onClick={() => setVideoAnalysisType('match')} className={`flex-1 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${videoAnalysisType === 'match' ? 'bg-purple-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>
+                    {t('match')}
+                  </button>
+                </div>
+
+                {/* Drill or Match Selection */}
+                {videoAnalysisType === 'drill' && (
+                  <Select label={t('selectDrill')} value={videoAnalysisDrill} options={masterData.drills} onChange={v => setVideoAnalysisDrill(v)} />
+                )}
+                {videoAnalysisType === 'match' && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('selectMatch')}</label>
+                    <select value={videoAnalysisMatch} onChange={e => setVideoAnalysisMatch(e.target.value)} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none appearance-none focus:border-purple-500/50 transition-all">
+                      <option value="">--</option>
+                      {matches.map(m => (
+                        <option key={m.id} value={m.id}>{m.player1Name} vs {m.player2Name} ({m.sport} - {m.date})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Source Selector: Camera or File Upload */}
+                <div className="flex gap-2">
+                  <button onClick={() => setVideoSource('camera')} className={`flex-1 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${videoSource === 'camera' ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>
+                    <Camera size={14} /> {t('recordNew')}
+                  </button>
+                  <button onClick={() => setVideoSource('file')} className={`flex-1 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${videoSource === 'file' ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>
+                    <Upload size={14} /> {t('uploadVideo')}
+                  </button>
+                </div>
+
+                {/* Video Container */}
+                <div className="relative bg-slate-900 rounded-3xl overflow-hidden border border-white/5 shadow-2xl" style={{ minHeight: '280px' }}>
+                  <video
+                    ref={profileVideoRef}
+                    autoPlay
+                    playsInline
+                    muted={videoSource === 'camera'}
+                    className={`w-full h-full object-cover transition-all ${isRecording ? 'opacity-100' : 'opacity-20 grayscale'}`}
+                    style={{ minHeight: '280px' }}
+                  />
+
+                  <div className="absolute inset-0 p-5 flex flex-col justify-between z-20 pointer-events-none">
+                    <div className="flex justify-between items-start">
+                      <div className="p-3 bg-black/60 backdrop-blur-md rounded-2xl border border-white/10">
+                        <p className="text-[9px] font-black uppercase mb-1 tracking-widest" style={{ color: isRecording ? '#a855f7' : (landmarker ? '#22c55e' : '#94a3b8') }}>
+                          {isRecording ? 'Edge Tracking Active' : (landmarker ? 'Model Ready' : 'Loading AI...')}
+                        </p>
+                        <p className="text-2xl font-mono font-black italic tracking-tighter leading-none">
+                          {Math.floor(timer / 60).toString().padStart(2, '0')}:{(timer % 60).toString().padStart(2, '0')}
+                        </p>
+                      </div>
+                      {isRecording && poseAnalysis.detected && (
+                        <div className="p-3 bg-black/60 backdrop-blur-md rounded-2xl border border-purple-500/20">
+                          <p className="text-[9px] font-black text-purple-400 uppercase tracking-widest">{t('poseDetected')}</p>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex justify-center pointer-events-auto">
+                      {videoSource === 'camera' ? (
+                        <button
+                          onClick={toggleProfileCamera}
+                          disabled={!landmarker && !isRecording}
+                          className={`w-20 h-20 rounded-full border-[8px] border-black shadow-2xl transition-all active:scale-95 disabled:opacity-50 ${isRecording ? 'bg-white' : 'bg-purple-600 animate-pulse shadow-purple-500/50'}`}
+                        >
+                          {isRecording ? <Square fill="black" size={24} className="mx-auto" /> : <Play fill="white" size={24} className={`mx-auto ${isRTL ? 'me-0.5' : 'ms-0.5'}`} />}
+                        </button>
+                      ) : (
+                        <label className={`w-20 h-20 rounded-full border-[8px] border-black shadow-2xl transition-all active:scale-95 flex items-center justify-center cursor-pointer ${isRecording ? 'bg-white' : 'bg-purple-600 shadow-purple-500/50'} ${!landmarker ? 'opacity-50 pointer-events-none' : ''}`}>
+                          <Upload size={24} className={isRecording ? 'text-black' : 'text-white'} />
+                          <input type="file" accept="video/*" className="hidden" onChange={handleVideoFileUpload} disabled={!landmarker} />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* AI Analysis Results Panel */}
+                {poseAnalysis.framesAnalyzed > 0 && (
+                  <div className="p-5 bg-slate-900 rounded-2xl border border-white/5 space-y-3">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-purple-400 flex items-center gap-2">
+                      <Brain size={14} /> {t('aiAnalysis')}
+                    </h4>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="p-3 bg-black/30 rounded-xl">
+                        <p className="text-[9px] uppercase font-black text-slate-500">{t('framesAnalyzed')}</p>
+                        <p className="text-lg font-black text-white">{poseAnalysis.framesAnalyzed}</p>
+                      </div>
+                      <div className="p-3 bg-black/30 rounded-xl">
+                        <p className="text-[9px] uppercase font-black text-slate-500">{t('detectionRate')}</p>
+                        <p className="text-lg font-black text-purple-400">
+                          {poseAnalysis.framesAnalyzed > 0 ? Math.round((poseAnalysis.framesDetected / poseAnalysis.framesAnalyzed) * 100) : 0}%
+                        </p>
+                      </div>
+                    </div>
+                    {poseAnalysis.landmarks && (
+                      <div className="p-3 bg-black/30 rounded-xl space-y-2">
+                        <p className="text-[9px] uppercase font-black text-slate-500">Body Tracking</p>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div>
+                            <p className="text-[8px] text-slate-500 uppercase">Right Shoulder</p>
+                            <p className="text-xs font-bold text-blue-400">{poseAnalysis.landmarks[12] ? `${(poseAnalysis.landmarks[12].x * 100).toFixed(0)}%` : '--'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[8px] text-slate-500 uppercase">Right Elbow</p>
+                            <p className="text-xs font-bold text-blue-400">{poseAnalysis.landmarks[14] ? `${(poseAnalysis.landmarks[14].x * 100).toFixed(0)}%` : '--'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[8px] text-slate-500 uppercase">Right Wrist</p>
+                            <p className="text-xs font-bold text-blue-400">{poseAnalysis.landmarks[16] ? `${(poseAnalysis.landmarks[16].x * 100).toFixed(0)}%` : '--'}</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Save Analysis Button */}
+                    {!isRecording && poseAnalysis.framesAnalyzed > 0 && (
+                      <button
+                        onClick={saveVideoAnalysis}
+                        disabled={analysisSaved}
+                        className={`w-full py-4 rounded-[2rem] font-black uppercase text-xs tracking-widest transition-all shadow-xl ${analysisSaved ? 'bg-green-600 shadow-green-500/20' : 'bg-purple-600 shadow-purple-500/20 active:scale-[0.98]'} disabled:opacity-70`}
+                      >
+                        {analysisSaved ? `✓ ${t('analysisSaved')}` : t('startAnalysis')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
