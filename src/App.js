@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence, signOut } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithCustomToken, setPersistence, browserLocalPersistence, signOut, updateEmail, updatePassword } from 'firebase/auth';
 import { getFirestore, doc, setDoc, updateDoc, collection, onSnapshot, query, addDoc, deleteDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { 
@@ -11,7 +11,7 @@ import {
   PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
   LogOut, Activity, Database, DollarSign, Clock, MapPin, 
   Target, BarChart3, Award, UserPlus, Bell, Edit2, Repeat, X,
-  Video, Upload, Brain
+  Video, Upload, Brain, Key, ClipboardList, BookOpen
 } from 'lucide-react';
 import AuthPage from './AuthPage';
 
@@ -101,7 +101,29 @@ const DICT = {
     detectionRate: "Detection Rate",
     analysisSaved: "Analysis Saved",
     selectDrill: "Select Drill",
-    selectMatch: "Select Match"
+    selectMatch: "Select Match",
+    analysisHistory: "Analysis History",
+    newAnalysis: "New Analysis",
+    jointAngles: "Joint Angles",
+    elbowAngle: "Elbow Angle",
+    shoulderAngle: "Shoulder Angle",
+    kneeAngle: "Knee Angle",
+    noAnalyses: "No analyses saved yet",
+    credentials: "My Credentials",
+    emailAddress: "Email Address",
+    initialPassword: "Initial Password",
+    newPassword: "New Password",
+    confirmPassword: "Confirm Password",
+    updateCredentials: "Update Credentials",
+    credentialsUpdated: "Credentials updated!",
+    credentialError: "Update failed",
+    coachPanel: "Coach Panel",
+    myAthletes: "My Athletes",
+    performanceNotes: "Performance Notes",
+    saveNote: "Save Note",
+    sessionMgmt: "Session Management",
+    matchResults: "Match Results",
+    playerRankings: "Player Rankings"
   },
   ar: {
     academy: "أكاديمية النخبة",
@@ -167,7 +189,29 @@ const DICT = {
     detectionRate: "نسبة الرصد",
     analysisSaved: "تم حفظ التحليل",
     selectDrill: "اختر التمرين",
-    selectMatch: "اختر المباراة"
+    selectMatch: "اختر المباراة",
+    analysisHistory: "سجل التحليلات",
+    newAnalysis: "تحليل جديد",
+    jointAngles: "زوايا المفاصل",
+    elbowAngle: "زاوية الكوع",
+    shoulderAngle: "زاوية الكتف",
+    kneeAngle: "زاوية الركبة",
+    noAnalyses: "لا توجد تحليلات محفوظة",
+    credentials: "بياناتي",
+    emailAddress: "البريد الإلكتروني",
+    initialPassword: "كلمة المرور الأولية",
+    newPassword: "كلمة المرور الجديدة",
+    confirmPassword: "تأكيد كلمة المرور",
+    updateCredentials: "تحديث البيانات",
+    credentialsUpdated: "تم تحديث البيانات!",
+    credentialError: "فشل التحديث",
+    coachPanel: "لوحة المدرب",
+    myAthletes: "لاعبيّ",
+    performanceNotes: "ملاحظات الأداء",
+    saveNote: "حفظ الملاحظة",
+    sessionMgmt: "إدارة الجلسات",
+    matchResults: "نتائج المباريات",
+    playerRankings: "تصنيف اللاعبين"
   }
 };
 
@@ -256,6 +300,18 @@ const generateTimeSlots = (sport, startHour = 8, endHour = 22) => {
   return slots;
 };
 
+// --- JOINT ANGLE CALCULATION (MediaPipe landmarks) ---
+const calculateJointAngle = (a, b, c) => {
+  if (!a || !b || !c) return null;
+  const ab = { x: a.x - b.x, y: a.y - b.y, z: (a.z || 0) - (b.z || 0) };
+  const cb = { x: c.x - b.x, y: c.y - b.y, z: (c.z || 0) - (b.z || 0) };
+  const dot = ab.x * cb.x + ab.y * cb.y + ab.z * cb.z;
+  const magAB = Math.sqrt(ab.x ** 2 + ab.y ** 2 + ab.z ** 2);
+  const magCB = Math.sqrt(cb.x ** 2 + cb.y ** 2 + cb.z ** 2);
+  if (magAB === 0 || magCB === 0) return null;
+  return Math.round(Math.acos(Math.max(-1, Math.min(1, dot / (magAB * magCB)))) * (180 / Math.PI));
+};
+
 const APP_ROLES = [
   { id: 'player', title: 'Player', desc: 'Track sessions & rankings', icon: User, color: 'text-blue-500', bg: 'bg-blue-600' },
   { id: 'coach', title: 'Coach', desc: 'Manage athletes & schedules', icon: Users, color: 'text-orange-500', bg: 'bg-orange-600' },
@@ -333,7 +389,7 @@ export default function App() {
 
   // Members/Roster management (for manager/admin)
   const [members, setMembers] = useState([]);
-  const [newMember, setNewMember] = useState({ name: '', memberRole: 'player', sport: 'Squash', category: 'Senior' });
+  const [newMember, setNewMember] = useState({ name: '', memberRole: 'player', sport: 'Squash', category: 'Senior', email: '', initialPassword: '' });
 
   // Shared schedule (for manager/admin sessions)
   const [sharedSchedule, setSharedSchedule] = useState([]);
@@ -350,9 +406,20 @@ export default function App() {
   const [videoAnalysisDrill, setVideoAnalysisDrill] = useState('');
   const [videoAnalysisMatch, setVideoAnalysisMatch] = useState('');
   const [videoSource, setVideoSource] = useState('camera');
-  const [poseAnalysis, setPoseAnalysis] = useState({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null });
+  const [poseAnalysis, setPoseAnalysis] = useState({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null });
   const [analysisSaved, setAnalysisSaved] = useState(false);
+  const [videoAnalyses, setVideoAnalyses] = useState([]);
   const profileVideoRef = useRef(null);
+
+  // Credentials update state (for profile tab)
+  const [newProfileEmail, setNewProfileEmail] = useState('');
+  const [newProfilePassword, setNewProfilePassword] = useState('');
+  const [newProfilePasswordConfirm, setNewProfilePasswordConfirm] = useState('');
+  const [credUpdateStatus, setCredUpdateStatus] = useState('');
+
+  // Coach performance notes
+  const [coachNotes, setCoachNotes] = useState({});
+  const [coachNoteForm, setCoachNoteForm] = useState({ playerName: '', note: '' });
 
   // Derived theme
   const currentTheme = THEMES[academySettings.theme] || THEMES.dark;
@@ -486,7 +553,10 @@ export default function App() {
     const sharedSchedRef = collection(db, 'artifacts', appId, 'public', 'data', 'shared_schedule');
     const unsubSharedSched = onSnapshot(query(sharedSchedRef), (s) => setSharedSchedule(s.docs.map(d => ({ id: d.id, ...d.data() }))), errFn);
 
-    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); unsubMembers(); unsubSharedSched(); };
+    const videoAnalysesRef = collection(db, 'artifacts', appId, 'users', uid, 'video_analyses');
+    const unsubVideoAnalyses = onSnapshot(query(videoAnalysesRef), (s) => setVideoAnalyses(s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0))), errFn);
+
+    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); unsubMembers(); unsubSharedSched(); unsubVideoAnalyses(); };
   }, [user]);
 
   // --- TIMERS ---
@@ -643,7 +713,35 @@ export default function App() {
         sport: newMember.sport || 'Squash'
       });
     }
-    setNewMember({ name: '', memberRole: 'player', sport: 'Squash', category: 'Senior' });
+    setNewMember({ name: '', memberRole: 'player', sport: 'Squash', category: 'Senior', email: '', initialPassword: '' });
+  };
+
+  // --- USER CREDENTIALS UPDATE (self-service) ---
+  const updateUserCredentials = async () => {
+    if (!user) return;
+    setCredUpdateStatus('');
+    try {
+      if (newProfileEmail.trim() && newProfileEmail.trim() !== user.email) {
+        await updateEmail(user, newProfileEmail.trim());
+      }
+      if (newProfilePassword.trim()) {
+        if (newProfilePassword !== newProfilePasswordConfirm) {
+          setCredUpdateStatus('error:Passwords do not match');
+          return;
+        }
+        if (newProfilePassword.length < 6) {
+          setCredUpdateStatus('error:Password must be at least 6 characters');
+          return;
+        }
+        await updatePassword(user, newProfilePassword.trim());
+      }
+      setCredUpdateStatus('ok');
+      setNewProfileEmail('');
+      setNewProfilePassword('');
+      setNewProfilePasswordConfirm('');
+    } catch (err) {
+      setCredUpdateStatus('error:' + err.message);
+    }
   };
 
   const deleteMember = async (memberId) => {
@@ -895,7 +993,7 @@ export default function App() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
         vRef.srcObject = stream;
-        setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null });
+        setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null });
         setAnalysisSaved(false);
         setTimer(0);
 
@@ -915,7 +1013,13 @@ export default function App() {
                 if (result.landmarks && result.landmarks.length > 0) {
                   detected++;
                   const body = result.landmarks[0];
-                  setPoseAnalysis({ detected: true, framesAnalyzed: analyzed, framesDetected: detected, landmarks: body });
+                  const angles = {
+                    rightElbow: calculateJointAngle(body[12], body[14], body[16]),
+                    leftElbow: calculateJointAngle(body[11], body[13], body[15]),
+                    rightShoulder: calculateJointAngle(body[14], body[12], body[24]),
+                    leftKnee: calculateJointAngle(body[23], body[25], body[27])
+                  };
+                  setPoseAnalysis({ detected: true, framesAnalyzed: analyzed, framesDetected: detected, landmarks: body, jointAngles: angles });
                 } else {
                   setPoseAnalysis(prev => ({ ...prev, detected: false, framesAnalyzed: analyzed, framesDetected: detected }));
                 }
@@ -941,7 +1045,7 @@ export default function App() {
 
     const url = URL.createObjectURL(file);
     vRef.src = url;
-    setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null });
+    setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null });
     setAnalysisSaved(false);
     setTimer(0);
 
@@ -965,7 +1069,13 @@ export default function App() {
             if (result.landmarks && result.landmarks.length > 0) {
               detected++;
               const body = result.landmarks[0];
-              setPoseAnalysis({ detected: true, framesAnalyzed: analyzed, framesDetected: detected, landmarks: body });
+              const angles = {
+                rightElbow: calculateJointAngle(body[12], body[14], body[16]),
+                leftElbow: calculateJointAngle(body[11], body[13], body[15]),
+                rightShoulder: calculateJointAngle(body[14], body[12], body[24]),
+                leftKnee: calculateJointAngle(body[23], body[25], body[27])
+              };
+              setPoseAnalysis({ detected: true, framesAnalyzed: analyzed, framesDetected: detected, landmarks: body, jointAngles: angles });
             } else {
               setPoseAnalysis(prev => ({ ...prev, detected: false, framesAnalyzed: analyzed, framesDetected: detected }));
             }
@@ -979,6 +1089,15 @@ export default function App() {
 
   const saveVideoAnalysis = async () => {
     if (!user) return;
+    const lm = poseAnalysis.landmarks;
+    const jointAngles = lm ? {
+      rightElbow: calculateJointAngle(lm[12], lm[14], lm[16]),
+      leftElbow: calculateJointAngle(lm[11], lm[13], lm[15]),
+      rightShoulder: calculateJointAngle(lm[14], lm[12], lm[24]),
+      leftShoulder: calculateJointAngle(lm[13], lm[11], lm[23]),
+      rightKnee: calculateJointAngle(lm[24], lm[26], lm[28]),
+      leftKnee: calculateJointAngle(lm[23], lm[25], lm[27])
+    } : null;
     try {
       await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'video_analyses'), {
         type: videoAnalysisType,
@@ -990,6 +1109,7 @@ export default function App() {
         framesAnalyzed: poseAnalysis.framesAnalyzed,
         framesDetected: poseAnalysis.framesDetected,
         detectionRate: poseAnalysis.framesAnalyzed > 0 ? Math.round((poseAnalysis.framesDetected / poseAnalysis.framesAnalyzed) * 100) : 0,
+        jointAngles,
         createdAt: Date.now(),
         createdBy: user.uid
       });
@@ -1274,12 +1394,51 @@ export default function App() {
                        <div className="flex items-center gap-3"><Zap size={18} className="text-teal-400" /><span className="text-sm font-semibold">Equipment</span></div>
                        <ChevronRight size={16} className="text-slate-600" />
                      </button>
-                     <button onClick={() => { setSubView('video'); setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null }); setAnalysisSaved(false); setTimer(0); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                     <button onClick={() => { setActiveTab('video'); setSubView('menu'); setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null }); setAnalysisSaved(false); setTimer(0); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
                        <div className="flex items-center gap-3"><Video size={18} className="text-purple-400" /><span className="text-sm font-semibold">{t('videoAnalysis')}</span></div>
                        <ChevronRight size={16} className="text-slate-600" />
                      </button>
                    </>
                  )}
+
+                 {isCoach && (
+                   <>
+                     <div className="py-2 px-1">
+                       <p className="text-[10px] font-black text-orange-400 uppercase tracking-widest">{t('coachPanel')}</p>
+                     </div>
+                     <button onClick={() => setSubView('athletes')} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><Users size={18} className="text-orange-400" /><span className="text-sm font-semibold">{t('myAthletes')}</span>
+                         <span className="text-[9px] bg-orange-500/15 text-orange-400 px-2 py-0.5 rounded-full font-bold">{members.filter(m => m.memberRole === 'player').length}</span>
+                       </div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
+                     <button onClick={() => { setActiveTab('schedule'); setSubView('menu'); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><Calendar size={18} className="text-blue-400" /><span className="text-sm font-semibold">{t('sessionMgmt')}</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
+                     <button onClick={() => { setActiveTab('matches'); setSubView('menu'); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><Trophy size={18} className="text-yellow-400" /><span className="text-sm font-semibold">{t('matchResults')}</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
+                     <button onClick={() => setSubView('notes')} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><ClipboardList size={18} className="text-emerald-400" /><span className="text-sm font-semibold">{t('performanceNotes')}</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
+                     <button onClick={() => { setActiveTab('video'); setSubView('menu'); setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null }); setAnalysisSaved(false); setTimer(0); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><Video size={18} className="text-purple-400" /><span className="text-sm font-semibold">{t('videoAnalysis')}</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
+                     <button onClick={() => { setActiveTab('stats'); setSubView('menu'); }} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                       <div className="flex items-center gap-3"><BarChart3 size={18} className="text-purple-400" /><span className="text-sm font-semibold">{t('playerRankings')}</span></div>
+                       <ChevronRight size={16} className="text-slate-600" />
+                     </button>
+                   </>
+                 )}
+
+                 <button onClick={() => setSubView('credentials')} className="w-full p-5 bg-white/[0.03] rounded-2xl flex justify-between items-center border border-white/[0.06] hover:bg-white/[0.05] transition-colors">
+                   <div className="flex items-center gap-3"><Key size={18} className="text-yellow-400" /><span className="text-sm font-semibold">{t('credentials')}</span></div>
+                   <ChevronRight size={16} className="text-slate-600" />
+                 </button>
               </div>
             )}
 
@@ -1345,10 +1504,173 @@ export default function App() {
               </div>
             )}
 
-            {subView === 'video' && isPlayer && (
+            {subView === 'credentials' && (
               <div className="space-y-4 animate-in slide-in-from-bottom-4">
-                <button onClick={() => { stopProfileVideo(); setSubView('menu'); }} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-2"><ChevronLeft size={16} /> Back</button>
+                <button onClick={() => { setSubView('menu'); setCredUpdateStatus(''); }} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-2"><ChevronLeft size={16} /> Back</button>
+                <h3 className="text-lg font-black italic uppercase tracking-tight flex items-center gap-2">
+                  <Key size={20} className="text-yellow-400" /> {t('credentials')}
+                </h3>
+                <p className="text-[10px] text-slate-500">Current email: <span className="text-slate-300 font-bold">{user?.email || '--'}</span></p>
+                <div className="space-y-4 p-2">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('emailAddress')}</label>
+                    <input type="email" value={newProfileEmail} onChange={e => setNewProfileEmail(e.target.value)} placeholder={user?.email || 'New email address'} className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('newPassword')}</label>
+                    <input type="password" value={newProfilePassword} onChange={e => setNewProfilePassword(e.target.value)} placeholder="Min. 6 characters" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('confirmPassword')}</label>
+                    <input type="password" value={newProfilePasswordConfirm} onChange={e => setNewProfilePasswordConfirm(e.target.value)} placeholder="Repeat new password" className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-bold text-sm outline-none" />
+                  </div>
+                  {credUpdateStatus === 'ok' && (
+                    <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-xl text-xs font-semibold text-green-400">✓ {t('credentialsUpdated')}</div>
+                  )}
+                  {credUpdateStatus.startsWith('error:') && (
+                    <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-xs font-semibold text-red-400">{credUpdateStatus.replace('error:', '')}</div>
+                  )}
+                  <button onClick={updateUserCredentials} disabled={!newProfileEmail.trim() && !newProfilePassword.trim()} className="w-full py-5 bg-yellow-600 rounded-[2.5rem] font-black uppercase text-xs tracking-widest mt-4 shadow-xl shadow-yellow-500/20 disabled:opacity-50">{t('updateCredentials')}</button>
+                </div>
+              </div>
+            )}
 
+            {subView === 'athletes' && isCoach && (
+              <div className="space-y-4 animate-in slide-in-from-bottom-4">
+                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-2"><ChevronLeft size={16} /> Back</button>
+                <h3 className="text-lg font-black italic uppercase tracking-tight flex items-center gap-2">
+                  <Users size={20} className="text-orange-400" /> {t('myAthletes')}
+                </h3>
+                <div className="space-y-2">
+                  {members.filter(m => m.memberRole === 'player').map(m => (
+                    <div key={m.id} className="p-4 bg-white/[0.03] rounded-2xl border border-white/[0.06] space-y-1">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 bg-slate-800 rounded-xl flex items-center justify-center font-semibold text-xs border border-white/[0.06]">{(m.name || '?')[0]}</div>
+                          <div>
+                            <p className="text-sm font-bold">{m.name}</p>
+                            <p className="text-[9px] text-slate-500 uppercase">{m.sport} • {m.category}</p>
+                          </div>
+                        </div>
+                        <div className="text-end">
+                          <p className="text-xs font-bold text-blue-400">{(leaderboard || []).find(l => l.name === m.name)?.sp || 0}</p>
+                          <p className="text-[8px] text-slate-600 uppercase">pts</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {members.filter(m => m.memberRole === 'player').length === 0 && (
+                    <p className="text-xs text-center text-slate-600 py-8 font-medium border border-dashed border-white/[0.08] rounded-2xl">No players in roster</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {subView === 'notes' && isCoach && (
+              <div className="space-y-4 animate-in slide-in-from-bottom-4">
+                <button onClick={() => setSubView('menu')} className="flex items-center gap-2 text-xs text-slate-500 uppercase font-black mb-2"><ChevronLeft size={16} /> Back</button>
+                <h3 className="text-lg font-black italic uppercase tracking-tight flex items-center gap-2">
+                  <ClipboardList size={20} className="text-emerald-400" /> {t('performanceNotes')}
+                </h3>
+                <Select label="Player" value={coachNoteForm.playerName} options={['', ...members.filter(m => m.memberRole === 'player').map(m => m.name)]} onChange={v => setCoachNoteForm(f => ({ ...f, playerName: v }))} />
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">Note</label>
+                  <textarea rows={4} value={coachNoteForm.note} onChange={e => setCoachNoteForm(f => ({ ...f, note: e.target.value }))} placeholder="Enter coaching notes..." className="w-full bg-slate-900 border border-white/5 p-4 rounded-2xl font-medium text-sm outline-none resize-none" />
+                </div>
+                <button onClick={async () => {
+                  const { playerName, note } = coachNoteForm;
+                  if (!playerName || !note.trim() || !user) return;
+                  await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'coach_notes'), {
+                    playerName, note: note.trim(), coachName: profile?.name || '', createdAt: Date.now(), createdBy: user.uid
+                  });
+                  setCoachNotes(prev => ({ ...prev, [playerName]: [...(prev[playerName] || []), { note: note.trim(), createdAt: Date.now() }] }));
+                  setCoachNoteForm({ playerName: '', note: '' });
+                }} disabled={!coachNoteForm.playerName || !coachNoteForm.note.trim()} className="w-full py-4 bg-emerald-600 rounded-[2rem] font-black uppercase text-xs tracking-widest disabled:opacity-50">{t('saveNote')}</button>
+                {Object.keys(coachNotes).length > 0 && (
+                  <div className="space-y-3 mt-2">
+                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Recent Notes</p>
+                    {Object.entries(coachNotes).slice(0, 5).map(([player, notes]) => (
+                      <div key={player} className="p-3 bg-white/[0.02] rounded-xl border border-white/[0.04]">
+                        <p className="text-[10px] font-bold text-orange-400 uppercase mb-1">{player}</p>
+                        {(notes || []).slice(-1).map((n, i) => (
+                          <p key={i} className="text-xs text-slate-400">{n.note}</p>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: VIDEO ANALYSIS (dedicated tab) */}
+        {activeTab === 'video' && (isPlayer || isCoach) && (
+          <div className="p-5 space-y-5 animate-in slide-in-from-right-4">
+            {/* Sub-view toggle */}
+            <div className="flex gap-2">
+              <button onClick={() => { setSubView('analyze'); setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null }); setAnalysisSaved(false); setTimer(0); stopProfileVideo(); }} className={`flex-1 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${subView !== 'history' ? 'bg-purple-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>
+                <Camera size={13} /> {t('newAnalysis')}
+              </button>
+              <button onClick={() => { stopProfileVideo(); setSubView('history'); }} className={`flex-1 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${subView === 'history' ? 'bg-purple-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06]'}`}>
+                <BookOpen size={13} /> {t('analysisHistory')}
+              </button>
+            </div>
+
+            {/* Analysis History */}
+            {subView === 'history' && (
+              <div className="space-y-3 animate-in fade-in">
+                <h3 className="text-lg font-black italic uppercase tracking-tight flex items-center gap-2">
+                  <BookOpen size={18} className="text-purple-400" /> {t('analysisHistory')}
+                </h3>
+                {videoAnalyses.length === 0 && (
+                  <p className="text-xs text-center text-slate-600 py-8 font-medium border border-dashed border-white/[0.08] rounded-2xl">{t('noAnalyses')}</p>
+                )}
+                {videoAnalyses.map(a => (
+                  <div key={a.id} className="p-4 bg-white/[0.03] rounded-2xl border border-purple-500/10 space-y-3">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <p className="text-sm font-bold capitalize">{a.type === 'drill' ? a.drill || t('drill') : t('match')}</p>
+                        <p className="text-[9px] text-slate-500 mt-0.5">{a.source === 'camera' ? '📷 Camera' : '📁 Upload'} • {new Date(a.createdAt).toLocaleDateString()}</p>
+                      </div>
+                      <div className="text-end">
+                        <p className="text-base font-black text-purple-400">{a.detectionRate}%</p>
+                        <p className="text-[8px] text-slate-600 uppercase">{t('detectionRate')}</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-center">
+                      <div className="p-2 bg-black/30 rounded-xl">
+                        <p className="text-[8px] uppercase font-black text-slate-500">{t('framesAnalyzed')}</p>
+                        <p className="text-sm font-black text-white">{a.framesAnalyzed}</p>
+                      </div>
+                      <div className="p-2 bg-black/30 rounded-xl">
+                        <p className="text-[8px] uppercase font-black text-slate-500">Duration</p>
+                        <p className="text-sm font-black text-white">{Math.floor(a.duration / 60)}:{String(a.duration % 60).padStart(2,'0')}</p>
+                      </div>
+                    </div>
+                    {a.jointAngles && (
+                      <div className="p-3 bg-black/30 rounded-xl">
+                        <p className="text-[9px] uppercase font-black text-slate-500 mb-2">{t('jointAngles')}</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[['rightElbow','R Elbow'],['leftElbow','L Elbow'],['rightShoulder','R Shoulder'],['leftKnee','L Knee']].map(([key, label]) => (
+                            a.jointAngles[key] != null && (
+                              <div key={key} className="flex justify-between items-center">
+                                <span className="text-[9px] text-slate-500">{label}</span>
+                                <span className="text-xs font-bold text-blue-400">{a.jointAngles[key]}°</span>
+                              </div>
+                            )
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* New Analysis */}
+            {subView !== 'history' && (
+              <div className="space-y-4 animate-in fade-in">
                 <h3 className="text-lg font-black italic uppercase tracking-tight flex items-center gap-2">
                   <Brain size={20} className="text-purple-400" /> {t('videoAnalysis')}
                 </h3>
@@ -1399,7 +1721,6 @@ export default function App() {
                     className={`w-full h-full object-cover transition-all ${isRecording ? 'opacity-100' : 'opacity-20 grayscale'}`}
                     style={{ minHeight: '280px' }}
                   />
-
                   <div className="absolute inset-0 p-5 flex flex-col justify-between z-20 pointer-events-none">
                     <div className="flex justify-between items-start">
                       <div className="p-3 bg-black/60 backdrop-blur-md rounded-2xl border border-white/10">
@@ -1411,8 +1732,15 @@ export default function App() {
                         </p>
                       </div>
                       {isRecording && poseAnalysis.detected && (
-                        <div className="p-3 bg-black/60 backdrop-blur-md rounded-2xl border border-purple-500/20">
+                        <div className="p-3 bg-black/60 backdrop-blur-md rounded-2xl border border-purple-500/20 space-y-1">
                           <p className="text-[9px] font-black text-purple-400 uppercase tracking-widest">{t('poseDetected')}</p>
+                          {poseAnalysis.jointAngles && (
+                            <div className="space-y-0.5">
+                              {poseAnalysis.jointAngles.rightElbow != null && <p className="text-[8px] text-blue-300">R.Elbow: {poseAnalysis.jointAngles.rightElbow}°</p>}
+                              {poseAnalysis.jointAngles.rightShoulder != null && <p className="text-[8px] text-blue-300">R.Shoulder: {poseAnalysis.jointAngles.rightShoulder}°</p>}
+                              {poseAnalysis.jointAngles.leftKnee != null && <p className="text-[8px] text-blue-300">L.Knee: {poseAnalysis.jointAngles.leftKnee}°</p>}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1453,27 +1781,40 @@ export default function App() {
                         </p>
                       </div>
                     </div>
-                    {poseAnalysis.landmarks && (
+                    {poseAnalysis.jointAngles && (
+                      <div className="p-3 bg-black/30 rounded-xl space-y-2">
+                        <p className="text-[9px] uppercase font-black text-slate-500">{t('jointAngles')}</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[['rightElbow','R Elbow','text-blue-400'],['leftElbow','L Elbow','text-blue-300'],['rightShoulder','R Shoulder','text-orange-400'],['leftKnee','L Knee','text-emerald-400']].map(([key, label, color]) => (
+                            poseAnalysis.jointAngles[key] != null && (
+                              <div key={key} className="p-2 bg-slate-950/50 rounded-lg text-center">
+                                <p className="text-[8px] text-slate-500 uppercase">{label}</p>
+                                <p className={`text-sm font-black ${color}`}>{poseAnalysis.jointAngles[key]}°</p>
+                              </div>
+                            )
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {poseAnalysis.landmarks && !poseAnalysis.jointAngles && (
                       <div className="p-3 bg-black/30 rounded-xl space-y-2">
                         <p className="text-[9px] uppercase font-black text-slate-500">Body Tracking</p>
                         <div className="grid grid-cols-3 gap-2 text-center">
                           <div>
-                            <p className="text-[8px] text-slate-500 uppercase">Right Shoulder</p>
+                            <p className="text-[8px] text-slate-500 uppercase">R.Shoulder</p>
                             <p className="text-xs font-bold text-blue-400">{poseAnalysis.landmarks[12] ? `${(poseAnalysis.landmarks[12].x * 100).toFixed(0)}%` : '--'}</p>
                           </div>
                           <div>
-                            <p className="text-[8px] text-slate-500 uppercase">Right Elbow</p>
+                            <p className="text-[8px] text-slate-500 uppercase">R.Elbow</p>
                             <p className="text-xs font-bold text-blue-400">{poseAnalysis.landmarks[14] ? `${(poseAnalysis.landmarks[14].x * 100).toFixed(0)}%` : '--'}</p>
                           </div>
                           <div>
-                            <p className="text-[8px] text-slate-500 uppercase">Right Wrist</p>
+                            <p className="text-[8px] text-slate-500 uppercase">R.Wrist</p>
                             <p className="text-xs font-bold text-blue-400">{poseAnalysis.landmarks[16] ? `${(poseAnalysis.landmarks[16].x * 100).toFixed(0)}%` : '--'}</p>
                           </div>
                         </div>
                       </div>
                     )}
-
-                    {/* Save Analysis Button */}
                     {!isRecording && poseAnalysis.framesAnalyzed > 0 && (
                       <button
                         onClick={saveVideoAnalysis}
@@ -1977,6 +2318,15 @@ export default function App() {
                  {newMember.memberRole === 'player' && (
                    <Select label="Category" value={newMember.category} options={masterData.categories} onChange={v => setNewMember({...newMember, category: v})} />
                  )}
+                 <div className="space-y-1.5">
+                   <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('emailAddress')}</label>
+                   <input type="email" value={newMember.email} onChange={e => setNewMember({...newMember, email: e.target.value})} placeholder="user@example.com" className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" />
+                 </div>
+                 <div className="space-y-1.5">
+                   <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('initialPassword')}</label>
+                   <input type="text" value={newMember.initialPassword} onChange={e => setNewMember({...newMember, initialPassword: e.target.value})} placeholder="Temporary password" className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" />
+                   <p className="text-[9px] text-slate-600 px-1">Share these credentials with the user. They can update them after login.</p>
+                 </div>
                  <button onClick={addMember} disabled={!newMember.name.trim()} className="w-full py-3 bg-blue-600 rounded-xl font-semibold text-xs disabled:opacity-50 hover:bg-blue-500 transition-colors">{newMember.memberRole === 'player' ? t('addPlayer') : t('addCoach')}</button>
                </div>
                )}
@@ -1990,7 +2340,7 @@ export default function App() {
                        <div key={m.id} className="flex justify-between items-center p-3 bg-white/[0.02] rounded-xl border border-white/[0.04] mb-1.5">
                          <div>
                            <p className="text-sm font-medium">{m.name}</p>
-                           <p className="text-[9px] text-slate-500">{m.sport}</p>
+                           <p className="text-[9px] text-slate-500">{m.sport}{m.email ? ` • ${m.email}` : ''}</p>
                          </div>
                          {(isAdmin || isManager) && (
                            <div className="flex gap-1.5">
@@ -2009,7 +2359,7 @@ export default function App() {
                        <div key={m.id} className="flex justify-between items-center p-3 bg-white/[0.02] rounded-xl border border-white/[0.04] mb-1.5">
                          <div>
                            <p className="text-sm font-medium">{m.name}</p>
-                           <p className="text-[9px] text-slate-500">{m.sport} • {m.category}</p>
+                           <p className="text-[9px] text-slate-500">{m.sport} • {m.category}{m.email ? ` • ${m.email}` : ''}</p>
                          </div>
                          {(isAdmin || isManager) && (
                            <div className="flex gap-1.5">
@@ -2331,9 +2681,9 @@ export default function App() {
         <NavBtn icon={Calendar} tab="schedule" label={t('schedule')} />
         
         {(isPlayer || isCoach) ? (
-            <button onClick={() => { setActiveTab('court'); setSubView('menu'); }} className="relative -mt-10 group">
-              <div className={`w-14 h-14 rounded-2xl rotate-45 flex items-center justify-center border-2 border-slate-900 transition-all ${activeTab === 'court' ? 'bg-blue-600 scale-105' : 'bg-slate-800'}`}>
-                <Camera size={20} className="-rotate-45 text-white" />
+            <button onClick={() => { setActiveTab('video'); setSubView('analyze'); setPoseAnalysis({ detected: false, framesAnalyzed: 0, framesDetected: 0, landmarks: null, jointAngles: null }); setAnalysisSaved(false); stopProfileVideo(); }} className="relative -mt-10 group">
+              <div className={`w-14 h-14 rounded-2xl rotate-45 flex items-center justify-center border-2 border-slate-900 transition-all ${activeTab === 'video' ? 'bg-purple-600 scale-105' : 'bg-slate-800'}`}>
+                <Video size={20} className="-rotate-45 text-white" />
               </div>
             </button>
         ) : (
