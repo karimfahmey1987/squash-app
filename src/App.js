@@ -11,7 +11,7 @@ import {
   PlusCircle, Trash2, ChevronDown, Shield, Briefcase, 
   LogOut, Activity, Database, DollarSign, Clock, MapPin, 
   Target, BarChart3, Award, UserPlus, Bell, Edit2, Repeat, X,
-  Video, Upload, Brain
+  Video, Upload, Brain, BookOpen
 } from 'lucide-react';
 import AuthPage from './AuthPage';
 
@@ -101,7 +101,28 @@ const DICT = {
     detectionRate: "Detection Rate",
     analysisSaved: "Analysis Saved",
     selectDrill: "Select Drill",
-    selectMatch: "Select Match"
+    selectMatch: "Select Match",
+    drills: "Drills",
+    drillLibrary: "Drill Library",
+    fitness: "Fitness",
+    footwork: "Footwork",
+    allAgeGroups: "All",
+    addToSchedule: "Add to Schedule",
+    drillDuration: "Duration",
+    drillReps: "Reps",
+    addToSchedulePrompt: "Add to Schedule?",
+    addToScheduleDesc: "Add this drill to your training schedule.",
+    manageDrills: "Manage Drills",
+    drillName: "Name (EN)",
+    drillNameAr: "Name (AR)",
+    drillDesc: "Description (EN)",
+    drillDescAr: "Description (AR)",
+    addDrill: "Add Drill",
+    seedDefaults: "Seed Defaults",
+    noDrills: "No drills found",
+    min: "min",
+    yes: "Yes",
+    no: "No"
   },
   ar: {
     academy: "أكاديمية النخبة",
@@ -167,7 +188,28 @@ const DICT = {
     detectionRate: "نسبة الرصد",
     analysisSaved: "تم حفظ التحليل",
     selectDrill: "اختر التمرين",
-    selectMatch: "اختر المباراة"
+    selectMatch: "اختر المباراة",
+    drills: "تمارين",
+    drillLibrary: "مكتبة التمارين",
+    fitness: "اللياقة",
+    footwork: "حركة القدمين",
+    allAgeGroups: "الكل",
+    addToSchedule: "أضف للجدول",
+    drillDuration: "المدة",
+    drillReps: "التكرار",
+    addToSchedulePrompt: "إضافة إلى الجدول؟",
+    addToScheduleDesc: "أضف هذا التمرين إلى جدول تدريبك.",
+    manageDrills: "إدارة التمارين",
+    drillName: "الاسم بالإنجليزية",
+    drillNameAr: "الاسم بالعربية",
+    drillDesc: "الوصف بالإنجليزية",
+    drillDescAr: "الوصف بالعربية",
+    addDrill: "إضافة تمرين",
+    seedDefaults: "إضافة الافتراضية",
+    noDrills: "لا توجد تمارين",
+    min: "دقيقة",
+    yes: "نعم",
+    no: "لا"
   }
 };
 
@@ -203,6 +245,81 @@ const DEFAULT_MASTER_DATA = {
   courts: ['Court 1', 'Court 2', 'Court 3', 'Court 4'],
   subscriptionPlans: ['Monthly Basic', 'Monthly Premium', 'Quarterly', 'Annual']
 };
+
+// --- DEFAULT DRILL LIBRARY (Firestore-seeded, admin-editable) ---
+// Each entry: { ageGroup, category, name, nameAr, description, descriptionAr, duration, reps }
+const DEFAULT_DRILL_LIBRARY = [
+  // ── U9 ──
+  { ageGroup:'U9', category:'drills', name:'Rally & Return', nameAr:'التمرير والإرجاع', description:'Cooperative rallying from mid-court. Focus on racket control and contact point.', descriptionAr:'تمرير تعاوني من وسط الملعب. التركيز على التحكم بالمضرب.', duration:10, reps:null },
+  { ageGroup:'U9', category:'drills', name:'Target Feeding', nameAr:'التغذية المستهدفة', description:'Coach feeds to forehand & backhand corners. Player returns to target zones.', descriptionAr:'المدرب يغذي إلى الزوايا، اللاعب يُرجع للأهداف.', duration:8, reps:20 },
+  { ageGroup:'U9', category:'drills', name:'Wall Solo Practice', nameAr:'التدريب المنفرد على الجدار', description:'Self-feed and hit against the front wall, alternating sides.', descriptionAr:'تغذية ذاتية والضرب على الجدار الأمامي بالتناوب.', duration:5, reps:null },
+  { ageGroup:'U9', category:'fitness', name:'Movement ABC', nameAr:'حركة ABC', description:'Agility ladder basics: in-in-out-out, cha-cha, lateral shuffles.', descriptionAr:'أساسيات سلم الرشاقة: دخول وخروج وخطوات جانبية.', duration:10, reps:null },
+  { ageGroup:'U9', category:'fitness', name:'Fun Relay Races', nameAr:'سباقات التتابع المرحة', description:'Sprint shuttles between lines. Keeps heart rate up through play.', descriptionAr:'سباقات عدو بين الخطوط للحفاظ على معدل ضربات القلب.', duration:8, reps:null },
+  { ageGroup:'U9', category:'fitness', name:'Jump & Land', nameAr:'القفز والهبوط', description:'Two-foot jumping: forward, sideways, and hopping on one foot.', descriptionAr:'قفز بقدمين: للأمام والجانب والقفز الأحادي.', duration:6, reps:null },
+  { ageGroup:'U9', category:'footwork', name:'4-Corner Walk', nameAr:'المشي للزوايا الأربع', description:'Walk/jog to all 4 corners of the court and return to T each time.', descriptionAr:'مشي أو هرولة للزوايا الأربع والعودة لـ T في كل مرة.', duration:8, reps:null },
+  { ageGroup:'U9', category:'footwork', name:'T-Position Drill', nameAr:'تمرين وضع T', description:'Coach calls a corner, player lunges and returns to T.', descriptionAr:'المدرب ينادي زاوية، اللاعب ينقر ويعود لـ T.', duration:8, reps:null },
+  { ageGroup:'U9', category:'footwork', name:'Side Step Shuffle', nameAr:'الخطوات الجانبية', description:'Lateral shuffles from wall to wall without crossing feet.', descriptionAr:'خطوات جانبية من جدار لجدار دون تقاطع القدمين.', duration:5, reps:null },
+  // ── U11 ──
+  { ageGroup:'U11', category:'drills', name:'Length Drill', nameAr:'تمرين الطول', description:'Drive straight and cross-court. Coach feeds from back corner. Goal: hit the nick.', descriptionAr:'ضرب مستقيم ومتقاطع. المدرب يغذي من الزاوية الخلفية. الهدف: الزاوية.', duration:12, reps:30 },
+  { ageGroup:'U11', category:'drills', name:'Boast & Drive', nameAr:'الخداع والضرب', description:'Player A boasts from back, Player B drives straight. Rotate after each rally.', descriptionAr:'لاعب أ يخدع من الخلف، لاعب ب يضرب مستقيماً. التناوب بعد كل رالي.', duration:12, reps:null },
+  { ageGroup:'U11', category:'drills', name:'Drop Shot Introduction', nameAr:'مقدمة الضربة المنخفضة', description:'From mid-court, execute controlled drops to both front corners.', descriptionAr:'من وسط الملعب، ضربات منخفضة متحكمة لكلتا الزاويتين الأماميتين.', duration:8, reps:20 },
+  { ageGroup:'U11', category:'fitness', name:'Sprint Intervals', nameAr:'تدريبات السرعة المتقطعة', description:'10m sprints with 20s rest. 8 reps. Develops short-burst speed.', descriptionAr:'عدو 10م مع راحة 20 ثانية. 8 تكرارات. يطور السرعة القصيرة.', duration:10, reps:8 },
+  { ageGroup:'U11', category:'fitness', name:'Core Circuit', nameAr:'دائرة عضلات الجذع', description:'Plank (30s), side plank (20s each), Superman holds. 3 rounds.', descriptionAr:'بلانك 30ث، بلانك جانبي 20ث، سوبرمان. 3 جولات.', duration:12, reps:null },
+  { ageGroup:'U11', category:'fitness', name:'Skipping Rope', nameAr:'الحبل', description:'Basic and double-under skipping for coordination and cardio.', descriptionAr:'قفز أساسي ومزدوج لتطوير التنسيق واللياقة القلبية.', duration:8, reps:null },
+  { ageGroup:'U11', category:'footwork', name:'6-Point Ghosting', nameAr:'التخيل 6 نقاط', description:'Ghost to all 6 court positions (4 corners + 2 side walls) returning to T each time.', descriptionAr:'تخيل 6 مواضع في الملعب والعودة لـ T في كل مرة.', duration:10, reps:null },
+  { ageGroup:'U11', category:'footwork', name:'Lunge & Recover', nameAr:'النقر والاسترداد', description:'Lunge to front corners with correct split-step recovery to T.', descriptionAr:'نقر للزوايا الأمامية مع استرداد صحيح بخطوة منقسمة لـ T.', duration:8, reps:null },
+  { ageGroup:'U11', category:'footwork', name:'Crossover Step', nameAr:'خطوة التقاطع', description:'From T, crossover step to back corners then diagonal lunge to front.', descriptionAr:'من T، خطوة تقاطع للزوايا الخلفية ثم نقر قطري للأمام.', duration:8, reps:null },
+  // ── U13 ──
+  { ageGroup:'U13', category:'drills', name:'Nick Shot Practice', nameAr:'تمرين الزاوية', description:'From mid-court, aim drives and drops at the sidewall-floor nick.', descriptionAr:'من وسط الملعب، اضرب نحو زاوية الجدار الجانبي والأرض.', duration:10, reps:25 },
+  { ageGroup:'U13', category:'drills', name:'Condition Game — Length', nameAr:'لعبة مقيدة بالطول', description:'Match play restricted to back half of court. Forces consistent length.', descriptionAr:'مباراة مقيدة بالنصف الخلفي من الملعب. تُرسّخ الطول الثابت.', duration:15, reps:null },
+  { ageGroup:'U13', category:'drills', name:'Volley Drive Drill', nameAr:'الضربة الطائرة', description:'Player volleys consecutive drives straight. No let past service line.', descriptionAr:'اللاعب يضرب ضربات طائرة متتالية مستقيمة. لا تمرير خلف خط الإرسال.', duration:12, reps:30 },
+  { ageGroup:'U13', category:'fitness', name:'Interval Ghosting', nameAr:'التخيل المتقطع', description:'45s ghosting, 15s rest. 8 rounds. Builds court-specific aerobic base.', descriptionAr:'45ث تخيل، 15ث راحة. 8 جولات. يبني القاعدة الهوائية الخاصة بالملعب.', duration:16, reps:null },
+  { ageGroup:'U13', category:'fitness', name:'Resistance Band Hip', nameAr:'تمارين الورك بالمطاط', description:'Side walks, monster walks, and clamshells with resistance bands.', descriptionAr:'خطوات جانبية وخطوات الوحش وتمارين المحار بالمطاط.', duration:12, reps:null },
+  { ageGroup:'U13', category:'fitness', name:'Squat & Lunge Circuit', nameAr:'دائرة القرفصاء والنقر', description:'Bodyweight squats, walking lunges, split squats. 3 sets × 15.', descriptionAr:'قرفصاء بوزن الجسم، نقر مشي، قرفصاء منقسم. 3 مجموعات × 15.', duration:14, reps:null },
+  { ageGroup:'U13', category:'footwork', name:'Speed Ghosting', nameAr:'التخيل السريع', description:'45s at near-match pace. Coach calls corners randomly.', descriptionAr:'45ث بوتيرة قريبة من المباراة. المدرب ينادي الزوايا عشوائياً.', duration:10, reps:null },
+  { ageGroup:'U13', category:'footwork', name:'Split-Step Drill', nameAr:'تمرين الخطوة المنقسمة', description:'Practice split-step timing with ball bounce. Correct knee-over-toe lunge.', descriptionAr:'تدريب توقيت الخطوة المنقسمة مع ارتداد الكرة. نقر صحيح بالركبة فوق الإصبع.', duration:8, reps:null },
+  { ageGroup:'U13', category:'footwork', name:'Back Corner Recovery', nameAr:'استرداد الزاوية الخلفية', description:'Boast from back corner: correct pivot, push off back leg, recover to T.', descriptionAr:'خداع من الزاوية الخلفية: انعطاف صحيح، دفع بالساق الخلفية، عودة لـ T.', duration:8, reps:null },
+  // ── U15 ──
+  { ageGroup:'U15', category:'drills', name:'Pressure Length Rally', nameAr:'رالي الضغط بالطول', description:'Both players drive straight at pace. Point for letting ball die past service box.', descriptionAr:'كلا اللاعبين يضرب مستقيماً بسرعة. نقطة لمن يدع الكرة تموت خلف صندوق الإرسال.', duration:15, reps:null },
+  { ageGroup:'U15', category:'drills', name:'3-Ball Pattern', nameAr:'نمط 3 كرات', description:'Boast → cross-court → straight drop sequence. Both players rotate roles.', descriptionAr:'خداع ← متقاطع ← انخفاض مستقيم. كلا اللاعبين يتبادلان الدور.', duration:15, reps:null },
+  { ageGroup:'U15', category:'drills', name:'Tight Rail Drill', nameAr:'تمرين الريل الضيق', description:'Forehand and backhand rails, ball must hug sidewall within 30 cm.', descriptionAr:'ريل أمامي وخلفي، يجب أن تلتصق الكرة بالجدار الجانبي في حدود 30 سم.', duration:12, reps:30 },
+  { ageGroup:'U15', category:'fitness', name:'Yo-Yo Test Prep', nameAr:'تحضير اختبار يويو', description:'Progressive 20m shuttles simulating Yo-Yo Intermittent Test Level 1.', descriptionAr:'عدو تدريجي 20م لمحاكاة اختبار يويو المتقطع المستوى 1.', duration:20, reps:null },
+  { ageGroup:'U15', category:'fitness', name:'Core Stability Circuit', nameAr:'دائرة ثبات الجذع', description:'Dead bug, Pallof press, and rotational medicine ball throws.', descriptionAr:'حشرة ميتة، ضغط بالوف، رميات دوارة بالكرة الطبية.', duration:15, reps:null },
+  { ageGroup:'U15', category:'fitness', name:'Plyometric Jumps', nameAr:'القفز البليومتري', description:'Box jumps (low), broad jumps, and lateral bounds.', descriptionAr:'قفز صندوق (منخفض)، قفز عريض، قفز جانبي.', duration:10, reps:null },
+  { ageGroup:'U15', category:'footwork', name:'Match-Pace Ghosting', nameAr:'التخيل بوتيرة المباراة', description:'Full 6-position ghosting at 80-90% match pace. 1 min on / 30s off.', descriptionAr:'تخيل كامل 6 مواضع بـ 80-90% من وتيرة المباراة. دقيقة عمل / 30ث راحة.', duration:15, reps:null },
+  { ageGroup:'U15', category:'footwork', name:'Deceptive Footwork', nameAr:'حركة القدم الخادعة', description:'Practice changing swing direction with the same footwork setup.', descriptionAr:'التدرب على تغيير اتجاه الضربة مع نفس إعداد حركة القدم.', duration:10, reps:null },
+  { ageGroup:'U15', category:'footwork', name:'Recovery to T Under Pressure', nameAr:'الاسترداد تحت الضغط', description:'After each shot, sprint back to T before the next feed.', descriptionAr:'بعد كل ضربة، عدو سريع لـ T قبل التغذية التالية.', duration:12, reps:null },
+  // ── U17 ──
+  { ageGroup:'U17', category:'drills', name:'Trickle Boast', nameAr:'الخداع الخفي', description:'Short trickle boast to the front nick, immediately pressuring recovery.', descriptionAr:'خداع خفي قصير للزاوية الأمامية مع ضغط فوري على الاسترداد.', duration:12, reps:20 },
+  { ageGroup:'U17', category:'drills', name:'Attacking Length from Back', nameAr:'الطول الهجومي من الخلف', description:'Full-pace drives with variable pace and height. Aim for the service-line nick.', descriptionAr:'ضرب بأقصى سرعة متنوع الإيقاع والارتفاع. الهدف: زاوية خط الإرسال.', duration:15, reps:null },
+  { ageGroup:'U17', category:'drills', name:'Condition Game — Volley Bonus', nameAr:'لعبة مكافأة الطائر', description:'Point doubled for a winner off a volley. Rewards aggressive interception.', descriptionAr:'النقطة تتضاعف للفوز بالطائر. يكافئ الاعتراض الهجومي.', duration:15, reps:null },
+  { ageGroup:'U17', category:'fitness', name:'HIIT Ghosting (Tabata)', nameAr:'تمرين HIIT تاباتا', description:'20s all-out ghosting + 10s rest. 8 rounds, 4 sets with 1-min rest between sets.', descriptionAr:'20ث تخيل بأقصى جهد + 10ث راحة. 8 جولات، 4 مجموعات مع راحة دقيقة بين المجموعات.', duration:25, reps:null },
+  { ageGroup:'U17', category:'fitness', name:'Strength Circuit', nameAr:'دائرة القوة', description:'Squat, Romanian deadlift, push-up, dumbbell row. 4 sets × 10.', descriptionAr:'قرفصاء، رفع ميت روماني، ضغط، صف بالدمبل. 4 مجموعات × 10.', duration:20, reps:null },
+  { ageGroup:'U17', category:'fitness', name:'Match Simulation Fitness', nameAr:'لياقة محاكاة المباراة', description:'5 games of 2 minutes each at full effort with 90s rest between.', descriptionAr:'5 مباريات دقيقتين كل منها بأقصى جهد مع 90ث راحة بين كل منها.', duration:20, reps:null },
+  { ageGroup:'U17', category:'footwork', name:'Blind Ghosting', nameAr:'التخيل الأعمى', description:'Coach calls the corner after the player has already begun moving. Tests reaction.', descriptionAr:'المدرب ينادي الزاوية بعد أن يبدأ اللاعب في التحرك. يختبر رد الفعل.', duration:12, reps:null },
+  { ageGroup:'U17', category:'footwork', name:'Skid Lunge Technique', nameAr:'تقنية النقر الانزلاقي', description:'Practice skid lunge to front corners with correct weight transfer and push-back.', descriptionAr:'تدريب النقر الانزلاقي للزوايا الأمامية مع نقل الوزن الصحيح والعودة.', duration:10, reps:null },
+  { ageGroup:'U17', category:'footwork', name:'Crosscourt Recovery', nameAr:'الاسترداد المتقاطع', description:'After a wide crosscourt shot, recover along the diagonal rather than straight.', descriptionAr:'بعد ضربة متقاطعة واسعة، العودة قطرياً بدلاً من المستقيم.', duration:10, reps:null },
+  // ── U19 ──
+  { ageGroup:'U19', category:'drills', name:'Full-Court Pressure Rally', nameAr:'رالي الضغط في كامل الملعب', description:'Both players play at 90%+ intensity, focusing on full court coverage.', descriptionAr:'كلا اللاعبين يلعب بشدة 90%+، مع التركيز على تغطية الملعب بالكامل.', duration:20, reps:null },
+  { ageGroup:'U19', category:'drills', name:'Short Game Mastery', nameAr:'إتقان اللعب القصير', description:'Front wall drops, trickle boasts, and counter-drops in rapid sequence.', descriptionAr:'انخفاضات الجدار الأمامي، الخداعات الخفية، والردود في تسلسل سريع.', duration:15, reps:30 },
+  { ageGroup:'U19', category:'drills', name:'Serve & Return Patterns', nameAr:'أنماط الإرسال والرد', description:'Serve variations (lob, hard, body) with structured return responses.', descriptionAr:'تنويعات الإرسال (لوب، قوي، جسدي) مع ردود منظمة.', duration:12, reps:25 },
+  { ageGroup:'U19', category:'fitness', name:'Court Sprint Protocols', nameAr:'بروتوكول عدو الملعب', description:'4-corner sprints: 6 sets, 45s work, 15s rest. High intensity.', descriptionAr:'عدو 4 زوايا: 6 مجموعات، 45ث عمل، 15ث راحة. شدة عالية.', duration:25, reps:null },
+  { ageGroup:'U19', category:'fitness', name:'Functional Strength', nameAr:'القوة الوظيفية', description:'Single-leg squat, pull-up, cable wood-chop, dumbbell press. 4 × 12.', descriptionAr:'قرفصاء أحادية، شد للأعلى، قطع كيبل، ضغط دمبل. 4 × 12.', duration:25, reps:null },
+  { ageGroup:'U19', category:'fitness', name:'Mobility & Recovery', nameAr:'المرونة والتعافي', description:'Hip flexor, hamstring, shoulder mobility circuit. Foam rolling post-session.', descriptionAr:'دائرة مرونة الورك والأوتار والكتف. تدحرج رغوي بعد الجلسة.', duration:15, reps:null },
+  { ageGroup:'U19', category:'footwork', name:'Elite Ghosting Circuit', nameAr:'دائرة التخيل النخبة', description:'90s near-match-pace ghosting. Target 15+ court touches per minute.', descriptionAr:'90ث تخيل بوتيرة قريبة من المباراة. هدف: 15+ لمسة في الدقيقة.', duration:15, reps:null },
+  { ageGroup:'U19', category:'footwork', name:'Anticipation & Shadow', nameAr:'التوقع والظل', description:'Shadow the opponent\'s movement patterns to anticipate shot selection.', descriptionAr:'محاكاة أنماط حركة الخصم لتوقع اختيار الضربة.', duration:12, reps:null },
+  { ageGroup:'U19', category:'footwork', name:'Full-Court Diagonal Sprints', nameAr:'العدو القطري الكامل', description:'From back corner, sprint full diagonal to front opposite corner; recover to T.', descriptionAr:'من الزاوية الخلفية، عدو قطري كامل للزاوية الأمامية المقابلة؛ عودة لـ T.', duration:10, reps:null },
+  // ── Senior ──
+  { ageGroup:'Senior', category:'drills', name:'Tactical Pattern Play', nameAr:'اللعب التكتيكي', description:'3-5 shot patterns replicating competitive rally sequences.', descriptionAr:'أنماط 3-5 ضربات تحاكي تسلسلات الرالي التنافسي.', duration:20, reps:null },
+  { ageGroup:'Senior', category:'drills', name:'Target Drive Practice', nameAr:'تمرين الضربة المستهدفة', description:'Precise straight drives targeting the back corner nick at 80-100% pace.', descriptionAr:'ضربات مستقيمة دقيقة تستهدف زاوية الجدار الخلفي بـ 80-100% من السرعة.', duration:15, reps:40 },
+  { ageGroup:'Senior', category:'drills', name:'Serve Variation Set', nameAr:'مجموعة تنويع الإرسال', description:'Practise 4 serve types: hard, lob, body, and fast cross-court.', descriptionAr:'تدريب 4 أنواع إرسال: قوي، لوب، جسدي، متقاطع سريع.', duration:10, reps:20 },
+  { ageGroup:'Senior', category:'fitness', name:'Periodised Conditioning', nameAr:'التكييف الدوري', description:'Phase-specific cardio: aerobic base in pre-season, anaerobic peaks in-season.', descriptionAr:'كارديو مرحلي: قاعدة هوائية قبل الموسم، ذروة لاهوائية خلاله.', duration:30, reps:null },
+  { ageGroup:'Senior', category:'fitness', name:'Resistance Training', nameAr:'التدريب بالمقاومة', description:'Compound lifts: squat, deadlift, bench, row. 4 sets × 8 at 70-80% 1RM.', descriptionAr:'رفع مركب: قرفصاء، رفع ميت، بنش، صف. 4 × 8 بـ 70-80% 1RM.', duration:30, reps:null },
+  { ageGroup:'Senior', category:'fitness', name:'Flexibility & Injury Prevention', nameAr:'المرونة والوقاية من الإصابات', description:'Dynamic warm-up + static stretching post-session. Focus on wrists, hips, knees.', descriptionAr:'إحماء ديناميكي + تمدد ثابت بعد الجلسة. تركيز على الرسغين والوركين والركبتين.', duration:20, reps:null },
+  { ageGroup:'Senior', category:'footwork', name:'Tactical Ghosting', nameAr:'التخيل التكتيكي', description:'Pre-set tactical sequences ghosted at full speed (e.g. boast-drop-straight).', descriptionAr:'تسلسلات تكتيكية محددة مسبقاً تُنفَّذ بالتخيل بسرعة كاملة.', duration:15, reps:null },
+  { ageGroup:'Senior', category:'footwork', name:'Reactive Multi-Ball', nameAr:'متعدد الكرات التفاعلي', description:'Multiple balls fed in rapid succession; player must adjust footwork in real time.', descriptionAr:'تغذية كرات متعددة بسرعة؛ اللاعب يعدّل حركة قدميه فورياً.', duration:12, reps:null },
+  { ageGroup:'Senior', category:'footwork', name:'Energy Conservation Footwork', nameAr:'حركة توفير الطاقة', description:'Efficient T-position recovery, minimal steps, maximising court coasting.', descriptionAr:'استرداد فعّال لـ T، خطوات قليلة، تعظيم الانزلاق داخل الملعب.', duration:10, reps:null }
+];
 
 // --- COURT SESSION DURATION (minutes) & DEFAULT FEES PER SPORT ---
 const SPORT_CONFIG = {
@@ -354,6 +471,16 @@ export default function App() {
   const [analysisSaved, setAnalysisSaved] = useState(false);
   const profileVideoRef = useRef(null);
 
+  // Drill Library States
+  const [drillLibrary, setDrillLibrary] = useState(DEFAULT_DRILL_LIBRARY);
+  const [drillAgeFilter, setDrillAgeFilter] = useState('All');
+  const [drillCategoryFilter, setDrillCategoryFilter] = useState('drills');
+  const [selectedDrillForSchedule, setSelectedDrillForSchedule] = useState(null);
+  // Admin drill management
+  const [editingDrillAgeGroup, setEditingDrillAgeGroup] = useState('U9');
+  const [editingDrillCategory, setEditingDrillCategory] = useState('drills');
+  const [newDrillItem, setNewDrillItem] = useState({ name: '', nameAr: '', description: '', descriptionAr: '', duration: 10, reps: '' });
+
   // Derived theme
   const currentTheme = THEMES[academySettings.theme] || THEMES.dark;
 
@@ -486,7 +613,13 @@ export default function App() {
     const sharedSchedRef = collection(db, 'artifacts', appId, 'public', 'data', 'shared_schedule');
     const unsubSharedSched = onSnapshot(query(sharedSchedRef), (s) => setSharedSchedule(s.docs.map(d => ({ id: d.id, ...d.data() }))), errFn);
 
-    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); unsubMembers(); unsubSharedSched(); };
+    const drillLibRef = collection(db, 'artifacts', appId, 'public', 'data', 'drill_library');
+    const unsubDrillLib = onSnapshot(query(drillLibRef), (s) => {
+      const docs = s.docs.map(d => ({ id: d.id, ...d.data() }));
+      setDrillLibrary(docs.length > 0 ? docs : DEFAULT_DRILL_LIBRARY);
+    }, errFn);
+
+    return () => { unsubMaster(); unsubProfile(); unsubEquip(); unsubSched(); unsubBoard(); unsubBookings(); unsubMatches(); unsubSubs(); unsubFees(); unsubAcademy(); unsubMembers(); unsubSharedSched(); unsubDrillLib(); };
   }, [user]);
 
   // --- TIMERS ---
@@ -717,6 +850,41 @@ export default function App() {
       await setDoc(userMasterRef, {
         [editingDbCategory]: arrayRemove(item)
       }, { merge: true });
+  };
+
+  // --- DRILL LIBRARY ACTIONS ---
+  const addDrillToLibrary = async () => {
+    if (!newDrillItem.name.trim()) return;
+    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'drill_library'), {
+      ageGroup: editingDrillAgeGroup,
+      category: editingDrillCategory,
+      name: newDrillItem.name.trim(),
+      nameAr: newDrillItem.nameAr.trim(),
+      description: newDrillItem.description.trim(),
+      descriptionAr: newDrillItem.descriptionAr.trim(),
+      duration: parseInt(newDrillItem.duration) || 10,
+      reps: newDrillItem.reps ? parseInt(newDrillItem.reps) : null,
+      createdAt: Date.now()
+    });
+    setNewDrillItem({ name: '', nameAr: '', description: '', descriptionAr: '', duration: 10, reps: '' });
+  };
+
+  const removeDrillFromLibrary = async (drillId) => {
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'drill_library', drillId));
+    } catch (err) {
+      console.error("Delete drill error:", err);
+    }
+  };
+
+  const seedDrillLibrary = async () => {
+    if (!user) return;
+    for (const drill of DEFAULT_DRILL_LIBRARY) {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'drill_library'), {
+        ...drill,
+        createdAt: Date.now()
+      });
+    }
   };
 
   // --- COURT BOOKING ACTIONS ---
@@ -1585,7 +1753,13 @@ export default function App() {
                 <h3 className="text-xl font-bold">Add Session</h3>
                 <div className="space-y-4">
                    <Select label="Sport" value={newSession.sport || 'Squash'} options={masterData.sports} onChange={(v) => setNewSession({...newSession, sport: v, duration: String(SPORT_CONFIG[v]?.sessionMinutes || 60)})} />
-                   <Select label="Drill" value={newSession.drill} options={masterData.drills} onChange={(v) => setNewSession({...newSession, drill: v})} />
+                   {/* Include any drill pre-selected from the library that is not in masterData.drills */}
+                   {(() => {
+                     const drillOptions = masterData.drills.includes(newSession.drill) || !newSession.drill
+                       ? masterData.drills
+                       : [...masterData.drills, newSession.drill];
+                     return <Select label="Drill" value={newSession.drill} options={drillOptions} onChange={(v) => setNewSession({...newSession, drill: v})} />;
+                   })()}
                    {(isManager || isAdmin) && (
                      <>
                        <Select label="Coach" value={newSession.coachName} options={['', ...getCoachNames()]} onChange={(v) => setNewSession({...newSession, coachName: v})} />
@@ -2024,6 +2198,59 @@ export default function App() {
                  {members.length === 0 && <p className="text-xs text-center text-slate-600 py-4 font-medium">No members added</p>}
                </div>
             </div>
+
+            {/* Drill Library Management (Manager / Admin) */}
+            <div className="bg-white/[0.03] p-5 rounded-2xl border border-white/[0.06] space-y-5">
+              <h3 className="text-base font-bold flex items-center gap-2"><BookOpen size={18} className="text-blue-400" /> {t('manageDrills')}</h3>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Select label="Age Group" value={editingDrillAgeGroup} options={AGE_GROUP_ORDER} onChange={setEditingDrillAgeGroup} />
+                <Select label="Category" value={editingDrillCategory} options={['drills', 'fitness', 'footwork']} onChange={setEditingDrillCategory} />
+              </div>
+
+              {/* Current drills for selected group + category */}
+              <div className="space-y-1.5">
+                {drillLibrary.filter(d => d.ageGroup === editingDrillAgeGroup && d.category === editingDrillCategory).map((drill, index) => (
+                  <div key={drill.id || index} className="flex justify-between items-start p-3 bg-white/[0.02] rounded-xl border border-white/[0.04]">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium">{drill.name}</p>
+                      {drill.nameAr && <p className="text-[10px] text-slate-500">{drill.nameAr}</p>}
+                      <p className="text-[10px] text-slate-600 mt-0.5">{drill.duration} {t('min')}{drill.reps ? ` • ${drill.reps} ${t('drillReps')}` : ''}</p>
+                    </div>
+                    {drill.id && (
+                      <button onClick={() => removeDrillFromLibrary(drill.id)} className="text-slate-600 hover:text-red-400 transition-colors p-1 ms-2 flex-shrink-0"><Trash2 size={14} /></button>
+                    )}
+                  </div>
+                ))}
+                {drillLibrary.filter(d => d.ageGroup === editingDrillAgeGroup && d.category === editingDrillCategory).length === 0 && (
+                  <p className="text-xs text-center text-slate-600 py-4 font-medium">{t('noDrills')}</p>
+                )}
+              </div>
+
+              {/* Add new drill form */}
+              <div className="pt-4 border-t border-white/[0.06] space-y-3">
+                <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('addDrill')}</label>
+                <input type="text" value={newDrillItem.name} onChange={e => setNewDrillItem({...newDrillItem, name: e.target.value})} placeholder={t('drillName')} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" />
+                <input type="text" value={newDrillItem.nameAr} onChange={e => setNewDrillItem({...newDrillItem, nameAr: e.target.value})} placeholder={t('drillNameAr')} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none focus:border-blue-500/50 transition-colors" dir="rtl" />
+                <textarea value={newDrillItem.description} onChange={e => setNewDrillItem({...newDrillItem, description: e.target.value})} placeholder={t('drillDesc')} rows={2} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none resize-none focus:border-blue-500/50 transition-colors" />
+                <textarea value={newDrillItem.descriptionAr} onChange={e => setNewDrillItem({...newDrillItem, descriptionAr: e.target.value})} placeholder={t('drillDescAr')} rows={2} className="w-full bg-slate-800/60 border border-white/[0.06] p-3.5 rounded-xl font-medium text-sm outline-none resize-none focus:border-blue-500/50 transition-colors" dir="rtl" />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('drillDuration')} (min)</label>
+                    <input type="number" value={newDrillItem.duration} onChange={e => setNewDrillItem({...newDrillItem, duration: e.target.value})} className="w-full bg-slate-800/60 border border-white/[0.06] p-3 rounded-xl font-medium text-sm outline-none" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block px-1">{t('drillReps')}</label>
+                    <input type="number" value={newDrillItem.reps} onChange={e => setNewDrillItem({...newDrillItem, reps: e.target.value})} placeholder="Optional" className="w-full bg-slate-800/60 border border-white/[0.06] p-3 rounded-xl font-medium text-sm outline-none" />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={addDrillToLibrary} disabled={!newDrillItem.name.trim()} className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-semibold text-xs disabled:opacity-50 hover:bg-blue-500 transition-colors">{t('addDrill')}</button>
+                  <button onClick={seedDrillLibrary} className="px-4 py-3 bg-white/[0.06] text-slate-400 rounded-xl font-semibold text-xs hover:bg-white/10 transition-colors">{t('seedDefaults')}</button>
+                </div>
+              </div>
+            </div>
+
           </div>
         )}
 
@@ -2322,26 +2549,126 @@ export default function App() {
           </div>
         )}
 
+        {/* TAB: DRILL LIBRARY */}
+        {activeTab === 'drills' && (
+          <div className="p-5 space-y-5 animate-in slide-in-from-right-4">
+
+            {/* Bottom-sheet schedule prompt */}
+            {selectedDrillForSchedule && (
+              <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm" onClick={() => setSelectedDrillForSchedule(null)}>
+                <div className="w-full max-w-md bg-slate-900 rounded-t-3xl p-6 space-y-4 border-t border-white/10 pb-10" onClick={e => e.stopPropagation()}>
+                  <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-2" />
+                  <h3 className="text-base font-bold">{t('addToSchedulePrompt')}</h3>
+                  <div className="p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
+                    <p className="text-sm font-semibold text-blue-300">{lang === 'ar' && selectedDrillForSchedule.nameAr ? selectedDrillForSchedule.nameAr : selectedDrillForSchedule.name}</p>
+                    <p className="text-[10px] text-slate-400 mt-1">{selectedDrillForSchedule.ageGroup} • {selectedDrillForSchedule.duration} {t('min')}{selectedDrillForSchedule.reps ? ` • ${selectedDrillForSchedule.reps} ${t('drillReps')}` : ''}</p>
+                  </div>
+                  <p className="text-xs text-slate-400">{t('addToScheduleDesc')}</p>
+                  <div className="flex gap-3 pt-1">
+                    <button onClick={() => {
+                      // Always store the English name as the drill identifier, consistent with
+                      // masterData.drills which are all English strings. Arabic display is
+                      // handled at the view layer in the drill library and schedule tabs.
+                      setNewSession(prev => ({ ...prev, drill: selectedDrillForSchedule.name }));
+                      setSelectedDrillForSchedule(null);
+                      setActiveTab('schedule');
+                      setSubView('add');
+                    }} className="flex-1 py-4 bg-blue-600 rounded-2xl font-black uppercase text-sm tracking-widest hover:bg-blue-500 transition-colors">
+                      {t('yes')}
+                    </button>
+                    <button onClick={() => setSelectedDrillForSchedule(null)} className="flex-1 py-4 bg-white/[0.06] rounded-2xl font-black uppercase text-sm tracking-widest text-slate-400 hover:bg-white/10 transition-colors">
+                      {t('no')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
+              <BookOpen size={20} className="text-blue-400" /> {t('drillLibrary')}
+            </h2>
+
+            {/* Age Group Filter */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {['All', ...AGE_GROUP_ORDER].map(group => (
+                <button key={group} onClick={() => setDrillAgeFilter(group)}
+                  className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-semibold uppercase tracking-wider transition-all ${drillAgeFilter === group ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06] hover:bg-white/[0.06]'}`}>
+                  {group === 'All' ? t('allAgeGroups') : group}
+                </button>
+              ))}
+            </div>
+
+            {/* Category Filter */}
+            <div className="flex gap-2">
+              {['drills', 'fitness', 'footwork'].map(cat => (
+                <button key={cat} onClick={() => setDrillCategoryFilter(cat)}
+                  className={`flex-1 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all ${drillCategoryFilter === cat ? 'bg-blue-600 text-white' : 'bg-white/[0.03] text-slate-500 border border-white/[0.06] hover:bg-white/[0.06]'}`}>
+                  {cat === 'drills' ? t('drill') : cat === 'fitness' ? t('fitness') : t('footwork')}
+                </button>
+              ))}
+            </div>
+
+            {/* Drill cards */}
+            <div className="space-y-3">
+              {(() => {
+                const filtered = drillLibrary.filter(d =>
+                  (drillAgeFilter === 'All' || d.ageGroup === drillAgeFilter) &&
+                  d.category === drillCategoryFilter
+                );
+                if (filtered.length === 0) return (
+                  <p className="text-xs text-center text-slate-600 py-8 border border-dashed border-white/[0.08] rounded-2xl font-medium">{t('noDrills')}</p>
+                );
+                return filtered.map((drill, i) => {
+                  const displayName = lang === 'ar' && drill.nameAr ? drill.nameAr : drill.name;
+                  const displayDesc = lang === 'ar' && drill.descriptionAr ? drill.descriptionAr : drill.description;
+                  return (
+                    <div key={drill.id || i} className="p-4 bg-white/[0.03] border border-white/[0.06] rounded-2xl space-y-2">
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold leading-snug">{displayName}</p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
+                            <span className="text-[9px] font-semibold text-blue-400 uppercase bg-blue-500/10 px-2 py-0.5 rounded-md">{drill.ageGroup}</span>
+                            <span className="text-[9px] text-slate-500">{drill.duration} {t('min')}</span>
+                            {drill.reps && <span className="text-[9px] text-slate-500">{drill.reps} {t('drillReps')}</span>}
+                          </div>
+                        </div>
+                        <button onClick={() => setSelectedDrillForSchedule(drill)}
+                          className="flex-shrink-0 px-3 py-2 bg-blue-600/20 text-blue-400 border border-blue-500/20 rounded-xl text-[9px] font-bold uppercase tracking-wider hover:bg-blue-600/30 transition-all">
+                          + {t('addToSchedule')}
+                        </button>
+                      </div>
+                      {displayDesc && (
+                        <p className="text-[10px] text-slate-400 leading-relaxed">{displayDesc}</p>
+                      )}
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        )}
+
       </main>
 
-      <nav className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[92%] max-w-md h-16 bg-slate-950/90 backdrop-blur-2xl border border-white/[0.08] rounded-2xl flex items-center justify-around px-3 shadow-2xl z-50">
+      <nav className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[92%] max-w-md h-16 bg-slate-950/90 backdrop-blur-2xl border border-white/[0.08] rounded-2xl flex items-center justify-around px-2 shadow-2xl z-50">
         <NavBtn icon={Layout} tab="hub" label={t('hub')} />
         <NavBtn icon={MapPin} tab="courts" label={t('courts')} />
-        <NavBtn icon={Target} tab="matches" label={t('matches')} />
         <NavBtn icon={Calendar} tab="schedule" label={t('schedule')} />
-        
+        <NavBtn icon={BookOpen} tab="drills" label={t('drills')} />
+
         {(isPlayer || isCoach) ? (
-            <button onClick={() => { setActiveTab('court'); setSubView('menu'); }} className="relative -mt-10 group">
-              <div className={`w-14 h-14 rounded-2xl rotate-45 flex items-center justify-center border-2 border-slate-900 transition-all ${activeTab === 'court' ? 'bg-blue-600 scale-105' : 'bg-slate-800'}`}>
-                <Camera size={20} className="-rotate-45 text-white" />
+            <button onClick={() => { setActiveTab('court'); setSubView('menu'); }} className="relative -mt-8 group">
+              <div className={`w-12 h-12 rounded-2xl rotate-45 flex items-center justify-center border-2 border-slate-900 transition-all ${activeTab === 'court' ? 'bg-blue-600 scale-105' : 'bg-slate-800'}`}>
+                <Camera size={18} className="-rotate-45 text-white" />
               </div>
             </button>
         ) : (
             <NavBtn icon={DollarSign} tab="fees" label={t('fees')} />
         )}
-        
+
+        <NavBtn icon={Target} tab="matches" label={t('matches')} />
         <NavBtn icon={Trophy} tab="stats" label={t('rankings')} />
-        
+
         {isManager ? (
             <NavBtn icon={Database} tab="admin" label={t('database')} />
         ) : (
